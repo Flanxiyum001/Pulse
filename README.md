@@ -73,7 +73,21 @@ Record a session on Windows (stop with Ctrl+C):
 python -m research.recorder --out session.jsonl --minutes 10
 ```
 
-Run the tests with `python3 -m unittest tests.test_features tests.test_keystroke tests.test_baseline tests.test_attestation tests.test_recorder`.
+- `research/dataset.py` — records labeled sessions with pseudonymous participant IDs (`P01`) and generates automated comparison sessions (fixed-delay macro, jittered bot, smooth aim paths).
+- `research/evaluate.py` — splits data by participant, so the same person never appears in both the tuning and test groups. It tunes a threshold to a target false acceptance rate, then reports false acceptance, false rejection, coverage, the worst single participant's rejection rate and false acceptance by bot type.
+
+Dataset workflow (recordings stay local; `data/` is git-ignored):
+
+```
+python -m research.dataset record --participant P01 --device desk-pc --condition ranked --minutes 10
+python -m research.dataset synth --sessions 3 --minutes 5
+python -m research.dataset list
+python -m research.evaluate --target-far 0.01
+```
+
+Evaluation needs human sessions from at least two participants. On test fixtures, the regularity baseline rejects fixed-delay macros but accepts 100% of jittered-bot windows. That is the floor a real model has to beat.
+
+Run the tests with `python3 -m unittest discover -s tests -t .`.
 
 ## Contributing
 

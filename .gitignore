@@ -1,3 +1,4 @@
 # Local recordings: never commit participant data
 *.jsonl
 __pycache__/
+data/
