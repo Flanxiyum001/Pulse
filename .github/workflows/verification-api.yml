@@ -1,7 +1,7 @@
 name: Pulse verification tests
 on:
   pull_request:
-    branches: [main, feat/session-attestation, feat/tournament-dashboard]
+    branches: [main, feat/session-attestation, feat/tournament-dashboard, feat/pilot-readiness]
 permissions:
   contents: read
 jobs:
@@ -17,4 +17,37 @@ jobs:
       - run: python -m unittest discover -s tests -p test_verification_api.py -v
       - run: python -m unittest discover -s tests -p test_tournament.py -v
       - run: python -m unittest discover -s tests -p test_pilot.py -v
+      - run: python -m unittest discover -s tests -p test_gateway.py -v
       - run: python -m unittest discover -s tests -v
+  deployment-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PULSE_APPROVED_POLICIES: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-attestation.txt
+      - name: Generate disposable staging credentials and TLS certificate
+        run: |
+          mkdir -p deploy/secrets deploy/tls
+          python -c 'import secrets; print(secrets.token_urlsafe(32))' > deploy/secrets/admin.txt
+          python -c 'import secrets; print(secrets.token_urlsafe(32))' > deploy/secrets/service.txt
+          sudo chown 10001:10001 deploy/secrets/*.txt
+          sudo chmod 0400 deploy/secrets/*.txt
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout deploy/tls/key.pem -out deploy/tls/cert.pem
+          chmod 0600 deploy/tls/key.pem
+      - run: docker compose -f deploy/compose.yml config --quiet
+      - run: docker compose -f deploy/compose.yml up -d --build --wait
+      - name: Wait for TLS proxy
+        run: |
+          for i in $(seq 1 30); do
+            if curl --silent --cacert deploy/tls/cert.pem --output /dev/null https://127.0.0.1:8443/; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python -m deploy.smoke
+      - if: always()
+        run: docker compose -f deploy/compose.yml down --volumes

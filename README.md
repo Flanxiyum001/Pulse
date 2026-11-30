@@ -139,6 +139,10 @@ An authenticated local organizer console manages consented player/session regist
 
 A bounded, consent-gated Windows pilot CLI connects the Ed25519 signing path to the local verification API and organizer console using session-scoped credentials. No organization or participants are assumed; no real-world pilot has been completed. See [independent pilot setup](docs/independent-pilot.md).
 
+### Hardened deployment staging (v0.7)
+
+A private, TLS-protected container staging template adds a WSGI gateway, explicit policy allowlist, request limits, non-root API container and deployment smoke tests. No cloud deployment or public release is configured. See [staging setup and remaining security gates](docs/deployment-staging.md).
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
