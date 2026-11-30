@@ -1,4 +1,5 @@
 """Visible opt-in Windows diagnostics; no persistence or network."""
+import argparse
 import json
 import sys
 from pulse.window import Window
@@ -7,6 +8,11 @@ from pulse.window import Window
 def main():
     if sys.platform != "win32":
         raise SystemExit("Live collection is supported on Windows only.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", help="Optional local experimental JSON model")
+    args = parser.parse_args()
+    from pulse.behavior_cli import load_model
+    model = load_model(args.model) if args.model else None
     import tkinter as tk
     from tkinter import messagebox
     from pynput import mouse, keyboard
@@ -72,7 +78,13 @@ def main():
             stop()
             messagebox.showerror("Pulse", "Input listener stopped unexpectedly.")
             return
-        show(json.dumps(active.snapshot(), indent=2))
+        data = active.snapshot()
+        if model is not None:
+            try:
+                data = {"window": data, "experimental_prediction": model.predict(data)}
+            except (ValueError, KeyError, TypeError, OverflowError):
+                data = {"window": data, "experimental_prediction": {"label": "uncertain", "reason": "invalid_aggregate"}}
+        show(json.dumps(data, indent=2))
         timer = root.after(1000, tick)
 
     def start():

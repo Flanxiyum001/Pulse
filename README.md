@@ -58,9 +58,11 @@ Measure false acceptance and false rejection rates on held-out participants and 
 
 ## Status
 
-Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The offline feature baseline and experimental Windows live diagnostics are implemented. The live Windows collector has not yet been manually validated. Python 3.10+ is the research environment.
+Pre-alpha. No production verification, validated real-world classifier, security audit or live integration exists yet. An experimental aggregate-based classifier, local training/evaluation CLI and optional desktop inference are implemented; no participant dataset or trained model is bundled. The offline feature baseline and experimental Windows live diagnostics are implemented. The live Windows collector has not yet been manually validated. Python 3.10+ is the research environment.
 
 See [Windows setup and manual verification](docs/windows-setup.md) to try the opt-in desktop prototype. Run the platform-independent tests with `python -m unittest discover -s tests -v`.
+
+See [behavioral intelligence setup and limitations](docs/behavioral-intelligence.md) for v0.2.
 
 ## Contributing
 
