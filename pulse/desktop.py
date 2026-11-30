@@ -1,117 +1,161 @@
-"""Visible opt-in Windows diagnostics; no persistence or network."""
+"""Visible opt-in Windows diagnostics; no persistence or network.
+
+    python -m pulse.desktop [--model model.json] [--threshold 0.5]
+
+Shows live per-window input summaries (and, optionally, an experimental
+model score) while the user has consented and monitoring is ACTIVE. Nothing
+is written to disk; use ``python -m pulse.dataset record`` to record.
+"""
 import argparse
-import json
 import sys
-from pulse.window import Window
+import time
+from typing import Callable, Mapping
+
+from pulse.recorder import RawInputSession, WindowAggregator
+
+DISCLOSURE = (
+    "While active, Pulse observes mouse movement and key press/release timing "
+    "across your desktop through Windows Raw Input. It never records which keys "
+    "you press, any text or cursor positions; it shows only local per-window "
+    "summaries and sends nothing over the network. Stop before sensitive activity.")
 
 
-def main():
+def _fmt(value, digits=2) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def describe(summary: Mapping, scorer: Callable | None = None,
+             threshold: float = 0.5) -> str:
+    """Human-readable text for one window summary (pure; unit-tested)."""
+    m, k = summary.get("motion") or {}, summary.get("keys") or {}
+    path = summary.get("path") or {}
+    reg = summary.get("regularity") or {}
+    lines = [
+        f"Window: {summary.get('window_s', 0):.1f} s",
+        "",
+        f"Mouse moves:        {m.get('event_count', 0)}",
+        f"  interval mean/sd: {_fmt(m.get('interval_mean_ms'))} / "
+        f"{_fmt(m.get('interval_std_ms'))} ms",
+        f"  smoothness:       {_fmt(path.get('velocity_autocorr'))}",
+        f"  mean turn (rad):  {_fmt(path.get('turn_angle_mean'))}",
+        f"  strokes:          {path.get('stroke_count', 0)}",
+        f"Keystrokes:         {k.get('keystroke_count', 0)}",
+        f"  hold mean/sd:     {_fmt(k.get('dwell_mean_ms'))} / "
+        f"{_fmt(k.get('dwell_std_ms'))} ms",
+        f"  gap mean/sd:      {_fmt(k.get('flight_mean_ms'))} / "
+        f"{_fmt(k.get('flight_std_ms'))} ms",
+        f"Software-injected:  {summary.get('injected_count', 0)}",
+        f"Regularity flags:   {', '.join(reg.get('reasons') or []) or 'none'}",
+    ]
+    if scorer is not None:
+        try:
+            score = scorer(summary)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            score, verdict = None, "invalid window"
+        else:
+            verdict = ("not enough input" if score is None
+                       else "consistent with live input" if score > threshold
+                       else "needs review")
+        lines += ["", "Experimental model (evidence, not a verdict):",
+                  f"  score:   {_fmt(score, 3)}  (threshold {threshold:g})",
+                  f"  result:  {verdict}"]
+        model = getattr(scorer, "model", None)
+        if score is not None and model is not None:
+            lines.append("  largest contributions: " + ", ".join(
+                f"{n} {v:+.2f}" for n, v in model.explain(summary, top=3)))
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--model", help="optional local model.json from pulse.model")
+    parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--window", type=float, default=5.0,
+                        help="seconds per window (the model expects 5)")
+    args = parser.parse_args(argv)
     if sys.platform != "win32":
-        raise SystemExit("Live collection is supported on Windows only.")
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", help="Optional local experimental JSON model")
-    args = parser.parse_args()
-    from pulse.behavior_cli import load_model
-    model = load_model(args.model) if args.model else None
+        print("Live collection is supported on Windows only.", file=sys.stderr)
+        return 2
+    scorer = None
+    if args.model:
+        from pulse.model import HybridScorer, load
+        scorer = HybridScorer(load(args.model))
+
     import tkinter as tk
     from tkinter import messagebox
-    from pynput import mouse, keyboard
 
     root = tk.Tk()
     root.title("Pulse — local input diagnostics")
-    root.geometry("640x570")
+    root.geometry("640x600")
     consent = tk.BooleanVar(value=False)
     status = tk.StringVar(value="STOPPED — no monitoring")
-    active = None
-    listeners = []
+    capture: RawInputSession | None = None
     timer = None
 
     tk.Label(root, textvariable=status, font=("Segoe UI", 14, "bold")).pack(pady=10)
-    tk.Label(root, text="While active, Pulse observes mouse movement and key press timing "
-             "across your desktop. It discards key identities, shows only local aggregate "
-             "diagnostics, and sends nothing over the network. Stop before sensitive activity.",
-             wraplength=590, justify="left").pack(padx=12, pady=8)
+    tk.Label(root, text=DISCLOSURE, wraplength=590, justify="left").pack(padx=12, pady=8)
     checkbox = tk.Checkbutton(root, text="I consent to this session", variable=consent)
     checkbox.pack(pady=8)
-    output = tk.Text(root, height=22, width=70, state="disabled")
+    output = tk.Text(root, height=24, width=72, state="disabled",
+                     font=("Consolas", 10))
     output.pack(side="bottom", padx=12, pady=12, fill="both", expand=True)
 
-    def show(data=""):
+    def show(text: str = "") -> None:
         output.configure(state="normal")
         output.delete("1.0", "end")
-        output.insert("1.0", data)
+        output.insert("1.0", text)
         output.configure(state="disabled")
 
-    def stop():
-        nonlocal active, listeners, timer
+    def stop() -> None:
+        nonlocal capture, timer
         if timer is not None:
             root.after_cancel(timer)
             timer = None
-        if active is not None:
-            active.stop()
-            active = None
-        for listener in listeners:
-            try:
-                listener.stop()
-            except Exception:
-                pass
-        for listener in listeners:
-            try:
-                if listener.ident is not None:
-                    listener.join(timeout=0.5)
-            except Exception:
-                pass
-        listeners = [listener for listener in listeners if listener.is_alive()]
+        if capture is not None:
+            capture.stop()
+            capture.agg.flush()  # drop anything buffered
+            capture = None
         consent.set(False)
         checkbox.configure(state="normal")
-        start_button.configure(state="disabled" if listeners else "normal")
-        status.set("STOPPED — restart app to clear listener" if listeners
-                   else "STOPPED — no monitoring")
+        start_button.configure(state="normal")
+        status.set("STOPPED — no monitoring")
         show()
 
-    def tick():
+    def tick() -> None:
         nonlocal timer
         timer = None
-        if active is None:
+        if capture is None:
             return
-        if not all(listener.is_alive() for listener in listeners):
+        if not capture.alive:
             stop()
-            messagebox.showerror("Pulse", "Input listener stopped unexpectedly.")
+            messagebox.showerror("Pulse", "Input capture stopped unexpectedly.")
             return
-        data = active.snapshot()
-        if model is not None:
-            try:
-                data = {"window": data, "experimental_prediction": model.predict(data)}
-            except (ValueError, KeyError, TypeError, OverflowError):
-                data = {"window": data, "experimental_prediction": {"label": "uncertain", "reason": "invalid_aggregate"}}
-        show(json.dumps(data, indent=2))
-        timer = root.after(1000, tick)
+        show(describe(capture.agg.flush(), scorer, args.threshold))
+        timer = root.after(int(args.window * 1000), tick)
 
-    def start():
-        nonlocal active, listeners, timer
-        if active is not None or listeners:
+    def start() -> None:
+        nonlocal capture, timer
+        if capture is not None:
             return
         if not consent.get():
             messagebox.showinfo("Pulse", "Please consent before starting.")
             return
-        session = Window()
-        session.start(consent=True)
-        active = session
+        session = RawInputSession(
+            WindowAggregator(clock=lambda: time.perf_counter_ns() / 1e6))
         try:
-            listeners.append(mouse.Listener(on_move=lambda x, y, *unused: session.mouse_move(x, y)))
-            listeners.append(keyboard.Listener(on_press=lambda *unused: session.key_press()))
-            for listener in listeners:
-                listener.start()
-        except Exception:
+            session.start()
+        except RuntimeError as exc:
+            messagebox.showerror("Pulse", str(exc))
             stop()
-            messagebox.showerror("Pulse", "Could not start input listeners.")
             return
+        capture = session
         status.set("ACTIVE — local input timing monitoring")
         checkbox.configure(state="disabled")
         start_button.configure(state="disabled")
-        timer = root.after(1000, tick)
+        show(f"Collecting the first {args.window:g}-second window…")
+        timer = root.after(int(args.window * 1000), tick)
 
-    def close():
+    def close() -> None:
         stop()
         root.destroy()
 
@@ -122,14 +166,10 @@ def main():
     try:
         root.mainloop()
     finally:
-        if active is not None:
-            active.stop()
-        for listener in listeners:
-            try:
-                listener.stop()
-            except Exception:
-                pass
+        if capture is not None:
+            capture.stop()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,5 +1,5 @@
 import unittest
-from research.keystroke import KeyEvent as K, summarize_keystrokes
+from pulse.keystroke import KeyEvent as K, summarize_keystrokes
 
 
 class KeystrokeFeaturesTest(unittest.TestCase):

@@ -4,10 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from research import dataset as ds
-from research.evaluate import (choose_threshold, evaluate, regularity_score,
+from pulse import dataset as ds
+from pulse.evaluate import (choose_threshold, evaluate, regularity_score,
                                split_groups)
-from research.recorder import WindowAggregator, write_summary
+from pulse.recorder import WindowAggregator, write_summary
 
 
 def _human_events(rng, duration_ms):
@@ -43,7 +43,8 @@ def _human_events(rng, duration_ms):
 def fake_human_session(root, participant, seed, windows=6):
     """Test fixture only: a simulated player standing in for a recording."""
     rng = random.Random(seed)
-    meta = ds._new_meta("human", participant, "test-pc", "fixture", "recorder")
+    meta = ds._new_meta("human", participant, "test-pc", "fixture", "recorder",
+                        consent=True)
     ds._write_meta(Path(root), meta)
     clock = ds._Clock()
     agg = WindowAggregator(clock)
@@ -65,7 +66,11 @@ class DatasetTest(unittest.TestCase):
     def test_rejects_identifying_participant(self):
         for bad in ("alice", "alice#1234", "me@example.com", "P1"):
             with self.assertRaises(ValueError):
-                ds._new_meta("human", bad, "pc", "ranked", "recorder")
+                ds._new_meta("human", bad, "pc", "ranked", "recorder", consent=True)
+
+    def test_human_session_requires_consent(self):
+        with self.assertRaises(ValueError):
+            ds._new_meta("human", "P01", "pc", "ranked", "recorder")
 
     def test_synthetic_roundtrip(self):
         with tempfile.TemporaryDirectory() as root:
