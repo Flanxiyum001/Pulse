@@ -108,6 +108,7 @@ def _bot_events(kind: str, rng: random.Random, duration_ms: float
     macro:  fixed delays and steps (cheap macro tools)
     jitter: uniform random delays/steps (a bot that "adds noise")
     smooth: constant-rate interpolated aim paths with typed bursts
+    minjerk: human-shaped (minimum-jerk) strokes with noise - the hard case
     """
     t = 0.0
     key = 0
@@ -138,11 +139,30 @@ def _bot_events(kind: str, rng: random.Random, duration_ms: float
                 yield t + 75, "key", (key % 4, False)
                 key += 1
             t += 150
+        elif kind == "minjerk":
+            # A "sophisticated" bot: textbook minimum-jerk aim strokes with
+            # small random noise at a fixed 125 Hz. Meant to be hard to catch.
+            tx, ty = rng.uniform(-300, 300), rng.uniform(-300, 300)
+            steps = rng.randint(15, 45)
+            prev = 0.0
+            for i in range(1, steps + 1):
+                tau = i / steps
+                pos = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
+                frac, prev = pos - prev, pos
+                t += 8
+                yield t, "mouse", (round(tx * frac + rng.gauss(0, 0.7)),
+                                   round(ty * frac + rng.gauss(0, 0.7)))
+            if rng.random() < 0.5:
+                t += rng.uniform(60, 140)
+                yield t, "key", (key % 4, True)
+                yield t + rng.uniform(60, 120), "key", (key % 4, False)
+                key += 1
+            t += rng.uniform(100, 300)
         else:
             raise ValueError(f"unknown synthetic kind {kind!r}")
 
 
-SYNTH_KINDS = ("macro", "jitter", "smooth")
+SYNTH_KINDS = ("macro", "jitter", "smooth", "minjerk")
 
 
 def synthesize_session(kind: str, seconds: float, seed: int,

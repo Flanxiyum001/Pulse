@@ -85,17 +85,30 @@ python -m research.dataset list
 python -m research.evaluate --target-far 0.01
 ```
 
-- `research/model.py` — a trainable logistic-regression model over window features. It skips windows with too little input instead of guessing, and `explain` shows which features drove a score. The evaluator trains it on some participants, sets the threshold on others and tests on held-out participants and bot types.
+- `research/model.py` — a trainable model that measures how far each window is from typical human values, in either direction, so being unusual can only lower a score. It skips windows with too little input instead of guessing, and `explain` shows which features drove a score. `HybridScorer` adds two checks that don't depend on training: machine-regular timing and values far outside anything seen from people both score 0.
+- Path features (`summarize_path`) describe the shape of mouse movement within a window: step-to-step smoothness, turn angles, speeding up and slowing down along a stroke, and small corrective movements. No positions are stored.
 
 Train and measure the model:
 
 ```
 python -m research.model train --out model.json
 python -m research.model inspect --model model.json
-python -m research.evaluate --scorer logistic --target-far 0.01
+python -m research.evaluate --scorer hybrid --target-far 0.01
 ```
 
-Evaluation needs human sessions from at least two participants. On test fixtures, the regularity baseline rejects fixed-delay macros but accepts 100% of jittered-bot windows. That is the floor a real model has to beat. On the same fixtures, the logistic model separates the bot types it was trained on but accepted 100% of windows from bot types it never saw, including fixed-delay macros. Before any real claim, the model must generalize to held-out bot types and be tested on real recordings.
+Evaluation needs human sessions from at least two participants. On test fixtures, the regularity baseline rejects fixed-delay macros but accepts 100% of jittered-bot windows. That is the floor a real model has to beat.
+
+Fixture results (simulated players, not real data; bot types held out of training; 12 player splits; at most 5% of tuning bots accepted):
+
+| Bot type (unseen) | Regularity | Logistic | Hybrid |
+|---|---|---|---|
+| Fixed-delay macro | 0% | 50% | 0% |
+| Random-timing jitter | 50% | 26% | 0% |
+| Smooth constant-rate paths | 0% | 50% | 0% |
+| Human-shaped (minimum-jerk) | 57% | 100% | 39% |
+| Humans rejected | 0% | 0% | 19% |
+
+Bots that imitate human movement curves remain the hard case, and catching them costs rejected humans. These numbers only show the tools working. Real recordings are needed to know whether the features hold up: real mice report at very regular rates, and real players vary far more than the simulation.
 
 Run the tests with `python3 -m unittest discover -s tests -t .`.
 

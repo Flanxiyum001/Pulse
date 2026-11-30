@@ -10,27 +10,55 @@ from research.evaluate import (choose_threshold, evaluate, regularity_score,
 from research.recorder import WindowAggregator, write_summary
 
 
+def _human_events(rng, duration_ms):
+    """Rough human motor model: bell-shaped strokes, overshoot + correction,
+    ~10 Hz tremor, irregular sampling and occasional typing."""
+    t = 0.0
+    while t < duration_ms:
+        tx, ty = rng.uniform(-250, 250), rng.uniform(-250, 250)
+        dur = rng.uniform(150, 450)
+        parts = [(1.0 + rng.gauss(0.06, 0.04), dur)]
+        parts.append((-(parts[0][0] - 1.0) + rng.gauss(0, 0.02), dur * 0.35))
+        for scale, d in parts:
+            elapsed, prev = 0.0, 0.0
+            while elapsed < d:
+                step = max(1.0, rng.gauss(8, 2.5))
+                elapsed = min(d, elapsed + step)
+                tau = elapsed / d
+                pos = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
+                frac, prev = pos - prev, pos
+                t += step
+                tremor = 0.8 * __import__("math").sin(t / 16)
+                yield t, "mouse", (round(tx * scale * frac + tremor + rng.gauss(0, .5)),
+                                   round(ty * scale * frac - tremor + rng.gauss(0, .5)))
+            t += rng.uniform(15, 50)
+        if rng.random() < 0.3:
+            dwell = max(25.0, rng.gauss(100, 30))
+            yield t, "down", None
+            t += dwell
+            yield t, "up", None
+        t += rng.expovariate(1 / 250)
+
+
 def fake_human_session(root, participant, seed, windows=6):
-    """Test fixture only: irregular input standing in for a real recording."""
+    """Test fixture only: a simulated player standing in for a recording."""
     rng = random.Random(seed)
     meta = ds._new_meta("human", participant, "test-pc", "fixture", "recorder")
     ds._write_meta(Path(root), meta)
     clock = ds._Clock()
     agg = WindowAggregator(clock)
+    boundary = 5000.0
     with (Path(root) / f"{meta.session_id}.jsonl").open("w") as f:
-        for w in range(windows):
-            t = w * 5000.0
-            while t < (w + 1) * 5000 - 300:
-                t += rng.expovariate(1 / 9)
-                clock.t = t
-                agg.on_mouse(rng.randint(-15, 15), rng.randint(-15, 15))
-                if rng.random() < 0.03:
-                    agg.on_key("k", True)
-                    t += max(20.0, rng.gauss(95, 25))
-                    clock.t = t
-                    agg.on_key("k", False)
-            clock.t = (w + 1) * 5000.0
-            write_summary(f, agg.flush())
+        for t, kind, args in _human_events(rng, windows * 5000.0):
+            while t >= boundary:
+                clock.t = boundary
+                write_summary(f, agg.flush())
+                boundary += 5000.0
+            clock.t = t
+            if kind == "mouse":
+                agg.on_mouse(*args)
+            else:
+                agg.on_key("k", kind == "down")
 
 
 class DatasetTest(unittest.TestCase):

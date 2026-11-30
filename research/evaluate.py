@@ -57,12 +57,18 @@ def _fit_logistic(train_windows: Sequence[Window]) -> Scorer:
     return train(train_windows)
 
 
+def _fit_hybrid(train_windows: Sequence[Window]) -> Scorer:
+    from research.model import HybridScorer, train
+    return HybridScorer(train(train_windows))
+
+
 # Each entry fits a scorer on training windows (or ignores them).
 SCORERS: dict[str, Callable[[Sequence[Window]], Scorer]] = {
     "regularity": lambda _windows: regularity_score,
     "logistic": _fit_logistic,
+    "hybrid": _fit_hybrid,
 }
-TRAINABLE = {"logistic"}
+TRAINABLE = {"logistic", "hybrid"}
 
 
 def by_participant(w: Window) -> str:

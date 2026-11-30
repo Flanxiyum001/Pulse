@@ -21,7 +21,7 @@ import time
 from typing import Callable, TextIO
 
 from research.baseline import regularity_flags
-from research.features import Motion, summarize_motion
+from research.features import Motion, summarize_motion, summarize_path
 from research.keystroke import KeyEvent, summarize_keystrokes
 
 DEFAULT_WINDOW_S = 5.0
@@ -94,6 +94,7 @@ class WindowAggregator:
             "window_start_s": round((start - self._origin) / 1000, 3),
             "window_s": round((now - start) / 1000, 3),
             "motion": m,
+            "path": summarize_path(motion),
             "keys": k,
             "injected_count": injected,
             "absolute_mouse_count": absolute,
