@@ -135,6 +135,10 @@ An experimental loopback HTTP service provides authenticated enrollment, session
 
 An authenticated local organizer console manages consented player/session registration, freshness of accepted signed claims, manual receipt acknowledgement and consent withdrawal. A one-shot official Discord bot REST publisher sends aggregate tournament counts only after explicit operator action. See [setup and limitations](docs/tournament-dashboard.md). No live Discord deployment, player identity verification or automated enforcement is included.
 
+### Independent pilot readiness (v0.6)
+
+A bounded, consent-gated Windows pilot CLI connects the Ed25519 signing path to the local verification API and organizer console using session-scoped credentials. No organization or participants are assumed; no real-world pilot has been completed. See [independent pilot setup](docs/independent-pilot.md).
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
