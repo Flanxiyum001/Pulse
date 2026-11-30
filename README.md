@@ -2,7 +2,7 @@
 
 **Human presence. In real time.**
 
-Pulse is an early-stage research and engineering project exploring privacy-preserving, continuous human-presence verification for online sessions. We're starting with competitive esports and Discord-based tournament communities, with a planned pilot through Arise Esports.
+Pulse is an early-stage research and engineering project exploring privacy-preserving, continuous human-presence verification for online sessions. We're starting with competitive esports and Discord-based tournament communities.
 
 ## Why Pulse?
 
@@ -40,7 +40,7 @@ Tournament dashboard / Discord integration
 - [ ] Phase 2: Labeled human and automated datasets; baseline evaluation.
 - [ ] Phase 3: Session signing, freshness and replay protection.
 - [ ] Phase 4: Tournament dashboard and authorized Discord integration.
-- [ ] Phase 5: Opt-in Arise Esports pilot and independent organizer feedback.
+- [ ] Phase 5: Opt-in community pilot and independent organizer feedback.
 - [ ] Phase 6: API and developer SDK after validation.
 
 ## MVP success criteria
