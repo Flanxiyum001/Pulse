@@ -1,5 +1,5 @@
 import unittest
-from research.features import Motion, summarize_motion
+from pulse.features import Motion, summarize_motion
 
 
 class MotionFeaturesTest(unittest.TestCase):

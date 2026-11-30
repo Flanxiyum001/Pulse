@@ -9,7 +9,7 @@ screenshots, audio. Key codes are mapped to opaque per-window slots inside
 the aggregator and the mapping is cleared every window.
 
 Usage (Windows, Python 3.10+, no dependencies):
-    python -m research.recorder --out session.jsonl --minutes 10
+    python -m pulse.recorder --out session.jsonl --minutes 10
 
 Stop at any time with Ctrl+C. Nothing is sent over the network.
 """
@@ -20,15 +20,15 @@ import threading
 import time
 from typing import Callable, TextIO
 
-from research.baseline import regularity_flags
-from research.features import Motion, summarize_motion, summarize_path
-from research.keystroke import KeyEvent, summarize_keystrokes
+from pulse.baseline import regularity_flags
+from pulse.features import Motion, summarize_motion, summarize_path
+from pulse.keystroke import KeyEvent, summarize_keystrokes
 
 DEFAULT_WINDOW_S = 5.0
 
 CONSENT_TEXT = """\
-Pulse research recorder
------------------------
+Pulse recorder
+--------------
 While running, this program measures:
   - mouse movement timing and step size (relative movement only)
   - key press/release timing (NOT which keys; no text is recorded)
@@ -252,6 +252,56 @@ def run_raw_input(agg: WindowAggregator, ready: threading.Event,
     user32.UnregisterClassW(wc.lpszClassName, hinst)
 
 
+class RawInputSession:
+    """Start/stop wrapper around ``run_raw_input`` on a background thread.
+
+    ``backend`` is injectable for tests; it receives (aggregator, ready,
+    handle_box) and must block until asked to stop.
+    """
+
+    def __init__(self, agg: WindowAggregator, backend=None):
+        self.agg = agg
+        self._backend = backend or run_raw_input
+        self._thread: threading.Thread | None = None
+        self._handle: list = []
+
+    def start(self) -> None:
+        if self.alive:
+            raise RuntimeError("capture already running")
+        ready, errors = threading.Event(), []
+        self._handle = []
+
+        def pump() -> None:
+            try:
+                self._backend(self.agg, ready, self._handle)
+            except Exception as exc:
+                errors.append(exc)
+                ready.set()
+
+        self._thread = threading.Thread(target=pump, name="pulse-raw-input",
+                                        daemon=True)
+        self._thread.start()
+        ready.wait(timeout=5)
+        if errors or not self._handle:
+            self.stop()
+            raise RuntimeError(f"could not start input capture: "
+                               f"{errors[0] if errors else 'timed out'}")
+        self.agg.flush()  # discard anything captured during start-up
+
+    @property
+    def alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def stop(self) -> None:
+        if self._handle and sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.PostMessageW(self._handle[0], 0x0010, 0, 0)  # WM_CLOSE
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        self._thread = None
+        self._handle = []
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--out", required=True, help="JSONL file to append summaries to")
@@ -275,30 +325,23 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     agg = WindowAggregator(clock=lambda: time.perf_counter_ns() / 1e6)
-    ready, hwnd_box, errors = threading.Event(), [], []
-
-    def pump() -> None:
-        try:
-            run_raw_input(agg, ready, hwnd_box)
-        except Exception as exc:
-            errors.append(exc)
-            ready.set()
-
-    thread = threading.Thread(target=pump, name="pulse-raw-input", daemon=True)
-    thread.start()
-    ready.wait()
-    if errors:
-        print(f"Could not start input capture: {errors[0]}", file=sys.stderr)
+    capture = RawInputSession(agg)
+    try:
+        capture.start()
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
         return 1
 
     deadline = None if args.minutes is None else time.monotonic() + args.minutes * 60
     windows = 0
     print("Recording. Press Ctrl+C to stop.")
     with open(args.out, "a", encoding="utf-8") as out:
-        agg.flush()  # discard anything captured during start-up
         try:
             while deadline is None or time.monotonic() < deadline:
                 time.sleep(args.window)
+                if not capture.alive:
+                    print("\nInput capture stopped unexpectedly.", file=sys.stderr)
+                    break
                 s = agg.flush()
                 write_summary(out, s)
                 windows += 1
@@ -310,10 +353,7 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             pass
         finally:
-            import ctypes
-            if hwnd_box:
-                ctypes.windll.user32.PostMessageW(hwnd_box[0], 0x0010, 0, 0)
-            thread.join(timeout=2)
+            capture.stop()
     print(f"\nStopped. Wrote {windows} window summaries to {args.out}.")
     return 0
 

@@ -2,7 +2,7 @@ import copy
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from pulse.attestation import Verifier, public_bytes, sign, behavioral_claim
+from pulse.session_attestation import Verifier, public_bytes, sign, behavioral_claim
 
 
 class Clock:
@@ -19,7 +19,7 @@ class AttestationTests(unittest.TestCase):
         self.key = Ed25519PrivateKey.generate()
         self.kid = self.verifier.enroll(public_bytes(self.key.public_key()))
         self.challenge = self.verifier.issue(self.kid, "session")
-        self.claim = {"label": "human_like", "separation_bps": 5000, "model_sha256": "a"*64}
+        self.claim = {"label": "human_like", "score_bps": 5000, "policy_sha256": "a"*64}
         self.envelope = sign(self.key, self.challenge, self.claim)
 
     def verify(self, e=None, **kw):
@@ -33,7 +33,7 @@ class AttestationTests(unittest.TestCase):
 
     def test_tamper_does_not_consume(self):
         e = copy.deepcopy(self.envelope)
-        e["claim"]["label"] = "script_like"
+        e["claim"]["label"] = "needs_review"
         self.assertEqual(self.verify(e), (False, "bad_signature"))
         self.assertTrue(self.verify()[0])
 
@@ -70,7 +70,7 @@ class AttestationTests(unittest.TestCase):
             self.assertEqual(self.verify(e), (False, "malformed"))
         for score in (True, -1, 10001, float("nan"), None):
             with self.assertRaises(ValueError):
-                sign(self.key, self.challenge, dict(self.claim, separation_bps=score))
+                sign(self.key, self.challenge, dict(self.claim, score_bps=score))
 
     def test_atomic_consumption(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -93,12 +93,15 @@ class AttestationTests(unittest.TestCase):
 
     def test_claim_minimization(self):
         class Model:
-            def predict(self, window):
-                return {"label": "uncertain", "reason": "insufficient_signal", "separation": None}
             def to_dict(self):
-                return {"version": 1}
-        claim = behavioral_claim(Model(), {"private": "not included"})
-        self.assertEqual(set(claim), {"label", "separation_bps", "model_sha256"})
+                return {"version": 3}
+        class Scorer:
+            model = Model()
+            limit = 8.0
+            def __call__(self, window):
+                return None
+        claim = behavioral_claim(Scorer(), {"private": "not included"})
+        self.assertEqual(set(claim), {"label", "score_bps", "policy_sha256"})
         self.assertTrue(self.verify(sign(self.key, self.challenge, claim))[0])
 
 

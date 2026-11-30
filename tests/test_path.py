@@ -1,7 +1,7 @@
 import random
 import unittest
-from research.features import Motion, summarize_path
-from research.model import HybridScorer, train
+from pulse.features import Motion, summarize_path
+from pulse.model import HybridScorer, train
 from tests.test_model import ModelTest
 
 

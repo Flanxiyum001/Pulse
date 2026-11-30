@@ -58,12 +58,12 @@ Measure false acceptance and false rejection rates on held-out participants and 
 
 ## Status
 
-Pre-alpha. No production verification, validated real-world classifier, security audit or live integration exists yet. Everything lives in one standard-library Python package, `pulse/` (Python 3.10+, no dependencies). The Windows capture code has not yet been validated on real hardware, and no participant dataset or trained model is bundled.
+Pre-alpha. No production verification, validated real-world classifier, security audit or live integration exists yet. Everything lives in `pulse/` (Python 3.10+); the capture and research toolkit remains standard-library-only, while asymmetric attestation requires cryptography. The Windows capture code has not yet been validated on real hardware, and no participant dataset or trained model is bundled.
 
 - [Windows setup and manual verification](docs/windows-setup.md): desktop app and recorder.
 - [Model, dataset and evaluation](docs/behavioral-intelligence.md): recording, training and limitations.
 
-Run the tests with `python -m unittest discover -s tests -v`.
+Install `requirements-attestation.txt` for asymmetric signing, then run the tests with `python -m unittest discover -s tests -v`.
 
 ### Package layout (`pulse/`)
 
@@ -120,7 +120,7 @@ Bots that imitate human movement curves remain the hard case, and catching them 
 
 ### Session attestation (v0.3)
 
-Experimental Ed25519 signing, trusted public-key enrollment, short-lived session/key-bound challenges and single-process atomic replay protection are implemented in `pulse/attestation.py`. No hardware-backed keys, live desktop signing or network verifier are implemented yet. See [protocol and setup](docs/session-attestation.md). Install `requirements-attestation.txt` before running the full test suite.
+Experimental Ed25519 signing, trusted public-key enrollment, short-lived session/key-bound challenges and single-process atomic replay protection are implemented in `pulse/session_attestation.py`. The HMAC research module is unchanged. No hardware-backed keys, live desktop signing or network verifier are implemented yet. See [protocol and setup](docs/session-attestation.md).
 
 ## Contributing
 

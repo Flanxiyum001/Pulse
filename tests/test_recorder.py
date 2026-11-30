@@ -1,7 +1,7 @@
 import io
 import json
 import unittest
-from research.recorder import WindowAggregator, main, write_summary
+from pulse.recorder import WindowAggregator, main, write_summary
 
 
 class FakeClock:

@@ -9,10 +9,10 @@ Discord handles or emails. Keep the code-to-person mapping offline, and
 never commit recordings (``data/`` and ``*.jsonl`` are git-ignored).
 
 Usage:
-    python -m research.dataset record --root data --participant P01 \
+    python -m pulse.dataset record --root data --participant P01 \
         --device desk-pc --condition ranked --minutes 10
-    python -m research.dataset synth --root data --sessions 3 --minutes 5
-    python -m research.dataset list --root data
+    python -m pulse.dataset synth --root data --sessions 3 --minutes 5
+    python -m pulse.dataset list --root data
 """
 import argparse
 import json
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
-from research.recorder import DEFAULT_WINDOW_S, WindowAggregator, write_summary
+from pulse.recorder import DEFAULT_WINDOW_S, WindowAggregator, write_summary
 
 LABELS = ("human", "automated")
 PARTICIPANT_RE = re.compile(r"^(P\d{2,4}|SYN-[a-z]+)$")
@@ -41,10 +41,13 @@ class SessionMeta:
     condition: str
     source: str  # "recorder" or "synthetic:<kind>"
     created: str
+    consent: bool = False  # participant agreed at the recorder's prompt
 
     def validate(self) -> None:
         if self.label not in LABELS:
             raise ValueError(f"label must be one of {LABELS}")
+        if self.label == "human" and self.consent is not True:
+            raise ValueError("human sessions require recorded consent")
         if not PARTICIPANT_RE.match(self.participant):
             raise ValueError("participant must be a pseudonymous code like P01")
         for name in ("device", "condition"):
@@ -59,12 +62,12 @@ class Window:
 
 
 def _new_meta(label: str, participant: str, device: str, condition: str,
-              source: str) -> SessionMeta:
+              source: str, consent: bool = False) -> SessionMeta:
     meta = SessionMeta(
         session_id=time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6],
         label=label, participant=participant, device=device,
         condition=condition, source=source,
-        created=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        created=time.strftime("%Y-%m-%dT%H:%M:%S"), consent=consent)
     meta.validate()
     return meta
 
@@ -208,10 +211,12 @@ def write_synthetic(root: str | Path, kind: str, seconds: float, seed: int,
 def _cmd_record(args: argparse.Namespace,
                 run_recorder: Callable[[list[str]], int] | None = None) -> int:
     root = Path(args.root)
+    # Consent is given at the recorder's prompt; meta is only written if the
+    # recorder ran (exit code 0), which requires that consent.
     meta = _new_meta("human", args.participant, args.device, args.condition,
-                     "recorder")
+                     "recorder", consent=True)
     if run_recorder is None:
-        from research.recorder import main as run_recorder
+        from pulse.recorder import main as run_recorder
     rec_args = ["--out", str(root / f"{meta.session_id}.jsonl"),
                 "--window", str(args.window)]
     if args.minutes is not None:
