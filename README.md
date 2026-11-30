@@ -131,6 +131,10 @@ Experimental Ed25519 signing, trusted public-key enrollment, short-lived session
 
 An experimental loopback HTTP service provides authenticated enrollment, session authorization, challenge issuance and verification, with SQLite-backed atomic replay protection. See [API setup and threat model](docs/verification-api.md). No public deployment or proof-of-human guarantee is provided.
 
+### Tournament dashboard and Discord summaries (v0.5)
+
+An authenticated local organizer console manages consented player/session registration, freshness of accepted signed claims, manual receipt acknowledgement and consent withdrawal. A one-shot official Discord bot REST publisher sends aggregate tournament counts only after explicit operator action. See [setup and limitations](docs/tournament-dashboard.md). No live Discord deployment, player identity verification or automated enforcement is included.
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.

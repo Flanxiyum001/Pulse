@@ -161,7 +161,8 @@ class Store:
                 key.verify(bytes.fromhex(signature), message)
             except InvalidSignature:
                 return {"valid": False, "reason": "bad_signature"}
-            if not row[2] <= self.now() < row[3]:
+            accepted_at = self.now()
+            if not row[2] <= accepted_at < row[3]:
                 db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
                 return {"valid": False, "reason": "unknown_expired_or_used_nonce"}
             db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
@@ -169,7 +170,7 @@ class Store:
             # The receipt and nonce consumption commit together.
             db.execute("""UPDATE tournament_players SET accepted_at=?, label=?,
                 receipt_seq=receipt_seq+1 WHERE session_id=?""",
-                       (self.now(), claim["label"], session))
+                       (accepted_at, claim["label"], session))
             return {"valid": True, "reason": "ok"}
 
 

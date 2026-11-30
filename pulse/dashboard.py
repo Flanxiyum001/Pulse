@@ -61,7 +61,7 @@ def render(store, selected, csrf):
             items.append(f'<tr><td>{text(row["player_id"])}</td><td>{text(row["status"])}</td>'
                          f'<td>{text(label)}</td><td>{text(row["accepted_at"] if row["accepted_at"] is not None else "—")}</td>'
                          f'<td>{review}</td><td>{removal}</td></tr>')
-        counts = tournament.summary(store, selected)
+        counts = tournament.summarize_rows(selected, rows)
         metrics = " · ".join(f'{text(k)}: {text(counts[k])}' for k in ("total", "recent", "stale", "awaiting", "closed", "pending_review"))
         content = (f'<h2>{text(selected)}</h2><p>{metrics}</p>{register}'
                    '<div class="scroll"><table><thead><tr><th>Player alias</th><th>Session evidence</th>'

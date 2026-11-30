@@ -76,11 +76,14 @@ def roster(store, tournament_id):
     return result
 
 
-def summary(store, tournament_id):
-    rows = roster(store, tournament_id)
+def summarize_rows(tournament_id, rows):
     counts = {status: 0 for status in STATUSES}
     for row in rows:
         counts[row["status"]] += 1
     return {"tournament_id": tournament_id, "total": len(rows), **counts,
             "pending_review": sum(row["label"] == "needs_review" and not row["acknowledged"]
                                   and row["status"] == "recent" for row in rows)}
+
+
+def summary(store, tournament_id):
+    return summarize_rows(tournament_id, roster(store, tournament_id))
