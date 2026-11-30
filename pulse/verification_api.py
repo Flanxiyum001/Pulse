@@ -60,6 +60,15 @@ class Store:
             db.execute("CREATE TABLE IF NOT EXISTS pending (nonce TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), key_id TEXT NOT NULL REFERENCES keys(id), issued INTEGER NOT NULL, expires INTEGER NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS pending_session ON pending(session_id)")
             db.execute("CREATE INDEX IF NOT EXISTS pending_expiry ON pending(expires)")
+            db.execute("""CREATE TABLE IF NOT EXISTS tournaments (
+                id TEXT PRIMARY KEY)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS tournament_players (
+                tournament_id TEXT NOT NULL REFERENCES tournaments(id),
+                player_id TEXT NOT NULL, session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id),
+                consent_at INTEGER NOT NULL, accepted_at INTEGER,
+                label TEXT, receipt_seq INTEGER NOT NULL DEFAULT 0,
+                reviewed_seq INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(tournament_id, player_id))""")
 
     @contextmanager
     def transaction(self):
@@ -156,6 +165,11 @@ class Store:
                 db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
                 return {"valid": False, "reason": "unknown_expired_or_used_nonce"}
             db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
+            # Record minimal evidence only for explicitly registered players.
+            # The receipt and nonce consumption commit together.
+            db.execute("""UPDATE tournament_players SET accepted_at=?, label=?,
+                receipt_seq=receipt_seq+1 WHERE session_id=?""",
+                       (self.now(), claim["label"], session))
             return {"valid": True, "reason": "ok"}
 
 
