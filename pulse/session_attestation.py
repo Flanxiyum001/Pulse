@@ -1,6 +1,15 @@
-"""Experimental Ed25519 attestations. Authenticates a claim, not its truth."""
+"""Ed25519 session attestations over input-window evidence (protocol v2).
+
+The device signs a verifier challenge together with its *window summary*
+(aggregate timing statistics: no key identities, text or positions). The
+verifier checks the signature, then scores the summary itself, so a modified
+client can't simply sign a good score. A valid signature still only shows
+that an enrolled key signed this evidence for a fresh challenge, not that the
+input was genuine.
+"""
 import hashlib
 import json
+import math
 import re
 import secrets
 import time
@@ -12,10 +21,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey,
 )
 
-DOMAIN = b"Pulse/session-attestation/v1\x00"
-LABELS = ("human_like", "needs_review", "uncertain")
+VERSION = 2
+DOMAIN = b"Pulse/session-attestation/v2\x00"
 CHALLENGE = {"version", "key_id", "session_id", "nonce", "issued_at", "expires_at"}
-CLAIM = {"label", "score_bps", "policy_sha256"}
+WINDOW_FIELDS = {"window_start_s", "window_s", "motion", "path", "keys",
+                 "injected_count", "absolute_mouse_count", "regularity"}
+WINDOW_REQUIRED = {"window_s", "motion", "keys", "injected_count"}
+MAX_WINDOW_BYTES = 4096
 
 
 def _hex(value, size):
@@ -42,20 +54,56 @@ def policy_digest(scorer, threshold):
                          separators=(",", ":"), allow_nan=False).encode("ascii")).hexdigest()
 
 
-def behavioral_claim(scorer, window, *, threshold=0.5):
-    if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
-        raise ValueError("Invalid threshold")
-    score = scorer(window)
-    if score is not None and (type(score) not in (int, float) or not 0 <= score <= 1):
-        raise ValueError("Invalid behavioral score")
-    label = "uncertain" if score is None else "human_like" if score > threshold else "needs_review"
-    return {"label": label, "score_bps": None if score is None else round(score * 10000),
-            "policy_sha256": policy_digest(scorer, threshold)}
+def normalize_window(window):
+    """Canonical form for signing: non-finite numbers -> null, floats rounded
+    to 6 decimal places (stable across languages), structure copied."""
+    def norm(v):
+        if isinstance(v, bool):
+            raise ValueError("Booleans are not allowed in window evidence")
+        if isinstance(v, float):
+            return round(v, 6) if math.isfinite(v) else None
+        if isinstance(v, dict):
+            return {k: norm(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [norm(x) for x in v]
+        return v
+    if not isinstance(window, dict):
+        raise ValueError("Invalid window evidence")
+    return norm(window)
+
+
+def _check_window(w):
+    """Strict, bounded schema for window evidence."""
+    def ok(v, depth):
+        if v is None or (type(v) is int and abs(v) <= 2**53):
+            return True
+        if type(v) is float:
+            return math.isfinite(v)
+        if isinstance(v, str):
+            return len(v) <= 64 and v.isascii()
+        if isinstance(v, list):
+            return depth < 3 and len(v) <= 16 and all(ok(x, depth + 1) for x in v)
+        if isinstance(v, dict):
+            return (depth < 3 and len(v) <= 32 and
+                    all(isinstance(k, str) and re.fullmatch(r"[a-z_]{1,40}", k)
+                        and ok(x, depth + 1) for k, x in v.items()))
+        return False
+    if (not isinstance(w, dict) or not WINDOW_REQUIRED <= set(w) <= WINDOW_FIELDS
+            or not ok(w, 0) or not isinstance(w["motion"], dict)
+            or not isinstance(w["keys"], dict)):
+        raise ValueError("Invalid window evidence")
+    if len(_canonical(w)) > MAX_WINDOW_BYTES:
+        raise ValueError("Window evidence too large")
+
+
+def _canonical(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
 def _check_challenge(c):
     if (not isinstance(c, dict) or set(c) != CHALLENGE or
-            type(c["version"]) is not int or c["version"] != 1 or
+            type(c["version"]) is not int or c["version"] != VERSION or
             not _hex(c["key_id"], 64) or not _hex(c["nonce"], 64) or not _session(c["session_id"]) or
             type(c["issued_at"]) is not int or type(c["expires_at"]) is not int or
             not 0 <= c["issued_at"] < c["expires_at"] <= 2**53-1 or
@@ -63,31 +111,23 @@ def _check_challenge(c):
         raise ValueError("Invalid challenge")
 
 
-def _check_claim(c):
-    if not isinstance(c, dict) or set(c) != CLAIM or c["label"] not in LABELS or not _hex(c["policy_sha256"], 64):
-        raise ValueError("Invalid behavioral claim")
-    score = c["score_bps"]
-    if score is None:
-        if c["label"] != "uncertain":
-            raise ValueError("Missing behavioral score")
-    elif type(score) is not int or not 0 <= score <= 10000:
-        raise ValueError("Invalid behavioral score")
-
-
-def _message(challenge, claim):
+def _message(challenge, window):
     _check_challenge(challenge)
-    _check_claim(claim)
-    return DOMAIN + json.dumps({"challenge": challenge, "claim": claim}, sort_keys=True,
-                               separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+    _check_window(window)
+    return DOMAIN + _canonical({"challenge": challenge, "window": window})
 
 
-def sign(key, challenge, claim):
-    """Sign a verifier challenge and a minimal, locally supplied claim."""
-    challenge, claim = dict(challenge), dict(claim)
-    message = _message(challenge, claim)
+def sign(key, challenge, window):
+    """Sign a verifier challenge together with one window summary.
+
+    Returns the envelope ``{"challenge", "window", "signature"}`` to send to
+    the verifier. ``window`` is normalized first, so pass the raw summary.
+    """
+    challenge, window = dict(challenge), normalize_window(window)
+    message = _message(challenge, window)
     if challenge["key_id"] != key_id(key.public_key()):
         raise ValueError("Challenge is not addressed to this key")
-    return {"challenge": challenge, "claim": claim, "signature": key.sign(message).hex()}
+    return {"challenge": challenge, "window": window, "signature": key.sign(message).hex()}
 
 
 class Verifier:
@@ -131,7 +171,7 @@ class Verifier:
             while nonce in self._pending:
                 nonce = secrets.token_hex(32)
             issued = int(self._clock())
-            c = {"version": 1, "key_id": kid, "session_id": session_id, "nonce": nonce,
+            c = {"version": VERSION, "key_id": kid, "session_id": session_id, "nonce": nonce,
                  "issued_at": issued, "expires_at": issued + self._ttl}
             _check_challenge(c)
             self._pending[nonce] = (c.copy(), now + self._ttl)
@@ -140,10 +180,10 @@ class Verifier:
     def verify(self, envelope, *, session_id, expected_key_id):
         """Return (ok, reason); require trusted caller's session/key context."""
         try:
-            if not isinstance(envelope, dict) or set(envelope) != {"challenge", "claim", "signature"}:
+            if not isinstance(envelope, dict) or set(envelope) != {"challenge", "window", "signature"}:
                 return False, "malformed"
-            challenge, claim, signature = envelope["challenge"], envelope["claim"], envelope["signature"]
-            message = _message(challenge, claim)
+            challenge, window, signature = envelope["challenge"], envelope["window"], envelope["signature"]
+            message = _message(challenge, window)
             if not _hex(signature, 128):
                 return False, "malformed"
             if challenge["session_id"] != session_id or challenge["key_id"] != expected_key_id:
@@ -177,8 +217,9 @@ def demo():
     verifier = Verifier()
     kid = verifier.enroll(public_bytes(key.public_key()))
     challenge = verifier.issue(kid, "demo-session")
-    claim = {"label": "uncertain", "score_bps": None, "policy_sha256": "0" * 64}
-    envelope = sign(key, challenge, claim)
+    window = {"window_s": 5.0, "motion": {"event_count": 0}, "keys": {"keystroke_count": 0},
+              "injected_count": 0}
+    envelope = sign(key, challenge, window)
     for _ in range(2):
         print(verifier.verify(envelope, session_id="demo-session", expected_key_id=kid))
 

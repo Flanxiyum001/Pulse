@@ -2,7 +2,11 @@ import copy
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from pulse.session_attestation import Verifier, public_bytes, sign, behavioral_claim
+from pulse.session_attestation import Verifier, normalize_window, public_bytes, sign
+
+WINDOW = {"window_s": 5.0, "motion": {"event_count": 40, "interval_mean_ms": 8.123456789},
+          "keys": {"keystroke_count": 3}, "injected_count": 0,
+          "path": {"velocity_autocorr": 0.9}, "regularity": {"status": "no_flags", "reasons": []}}
 
 
 class Clock:
@@ -19,8 +23,7 @@ class AttestationTests(unittest.TestCase):
         self.key = Ed25519PrivateKey.generate()
         self.kid = self.verifier.enroll(public_bytes(self.key.public_key()))
         self.challenge = self.verifier.issue(self.kid, "session")
-        self.claim = {"label": "human_like", "score_bps": 5000, "policy_sha256": "a"*64}
-        self.envelope = sign(self.key, self.challenge, self.claim)
+        self.envelope = sign(self.key, self.challenge, WINDOW)
 
     def verify(self, e=None, **kw):
         context = {"session_id": "session", "expected_key_id": self.kid}
@@ -33,7 +36,7 @@ class AttestationTests(unittest.TestCase):
 
     def test_tamper_does_not_consume(self):
         e = copy.deepcopy(self.envelope)
-        e["claim"]["label"] = "needs_review"
+        e["window"]["injected_count"] = 5
         self.assertEqual(self.verify(e), (False, "bad_signature"))
         self.assertTrue(self.verify()[0])
 
@@ -48,11 +51,11 @@ class AttestationTests(unittest.TestCase):
 
     def test_wrong_signer(self):
         with self.assertRaises(ValueError):
-            sign(Ed25519PrivateKey.generate(), self.challenge, self.claim)
+            sign(Ed25519PrivateKey.generate(), self.challenge, WINDOW)
 
     def test_modified_challenge(self):
         c = dict(self.challenge, expires_at=self.challenge["expires_at"]+1)
-        self.assertEqual(self.verify(sign(self.key, c, self.claim)), (False, "challenge_mismatch"))
+        self.assertEqual(self.verify(sign(self.key, c, WINDOW)), (False, "challenge_mismatch"))
         self.assertTrue(self.verify()[0])
 
     def test_revoke(self):
@@ -66,11 +69,23 @@ class AttestationTests(unittest.TestCase):
             self.verifier.issue("b"*64, "session")
 
     def test_bad_schema(self):
-        for e in ({}, {"challenge": [], "claim": {}, "signature": ""}, dict(self.envelope, signature="zz")):
+        for e in ({}, {"challenge": [], "window": {}, "signature": ""},
+                  dict(self.envelope, signature="zz"),
+                  {"challenge": self.challenge, "claim": {}, "signature": "0"*128}):
             self.assertEqual(self.verify(e), (False, "malformed"))
-        for score in (True, -1, 10001, float("nan"), None):
+        for bad in ({}, {"window_s": 5}, dict(WINDOW, unexpected=1),
+                    dict(WINDOW, motion=[1]), dict(WINDOW, injected_count=True),
+                    dict(WINDOW, motion={"Bad-Key": 1}),
+                    dict(WINDOW, motion={"x": "y" * 65}),
+                    dict(WINDOW, motion={f"k{'_'*i}": 1.5 for i in range(32)}) | {"keys": {"a": [{"b": [1]}]}}):
             with self.assertRaises(ValueError):
-                sign(self.key, self.challenge, dict(self.claim, score_bps=score))
+                sign(self.key, self.challenge, bad)
+
+    def test_normalization(self):
+        w = normalize_window(dict(WINDOW, motion={"event_count": 1, "x": float("nan"), "y": 1/3}))
+        self.assertIsNone(w["motion"]["x"])
+        self.assertEqual(w["motion"]["y"], 0.333333)
+        self.assertEqual(self.envelope["window"]["motion"]["interval_mean_ms"], 8.123457)
 
     def test_atomic_consumption(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -91,19 +106,11 @@ class AttestationTests(unittest.TestCase):
         self.clock.now += 1
         v.issue(kid, "session")
 
-    def test_claim_minimization(self):
-        class Model:
-            def to_dict(self):
-                return {"version": 3}
-        class Scorer:
-            model = Model()
-            limit = 8.0
-            def __call__(self, window):
-                return None
-        claim = behavioral_claim(Scorer(), {"private": "not included"})
-        self.assertEqual(set(claim), {"label", "score_bps", "policy_sha256"})
-        self.assertTrue(self.verify(sign(self.key, self.challenge, claim))[0])
-
+    def test_old_claim_protocol_rejected(self):
+        old = {"challenge": dict(self.challenge, version=1),
+               "claim": {"label": "human_like", "score_bps": 10000, "policy_sha256": "a"*64},
+               "signature": "0"*128}
+        self.assertEqual(self.verify(old), (False, "malformed"))
 
 if __name__ == "__main__":
     unittest.main()

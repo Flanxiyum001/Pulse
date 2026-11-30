@@ -17,8 +17,9 @@ The code for a developer preview is in place. A **public launch** (publishing th
 - [ ] Human-like (minimum-jerk) bots and replayed real input are tested, with results reported honestly.
 
 ## Gate 3: Security
-- [ ] Device keys move to hardware-backed asymmetric keys (TPM), so the server never holds signing secrets. The current HMAC scheme is preview-only.
-- [ ] The server runs only behind TLS, and has rate limiting on `/v1/nonce` and `/v1/verify`.
+- [x] Asymmetric (Ed25519) device keys, so the server never holds signing secrets.
+- [ ] Device keys move into hardware (TPM) so they can't be copied off the PC.
+- [ ] The server runs only behind TLS, and has rate limiting on `/v1/challenges` and `/v1/verify`.
 - [ ] An independent security review of the client, server and attestation protocol is done.
 - [ ] A threat model is written down, including modified clients, hardware input devices and replay.
 

@@ -74,9 +74,9 @@ Install `requirements-attestation.txt` for asymmetric signing, then run the test
 - `pulse/features.py` — mouse-motion timing and step features.
 - `pulse/keystroke.py` — keystroke dwell, flight and rollover features, with no key identity.
 - `pulse/baseline.py` — a naive "too regular" scripted-input baseline for later comparisons. It is not a detector.
-- `pulse/attestation.py` — signed, nonce-bound, single-use session attestations (HMAC placeholder for hardware-backed keys).
-- `pulse/sdk.py` — client SDK: consent-gated live capture, plus signing and sending windows to a server.
-- `pulse/server.py` — verification server: device enrollment, nonces, replay and signature checks, and server-side scoring.
+- `pulse/session_attestation.py` — Ed25519 session attestations: the device signs a fresh, single-use challenge together with its window summary.
+- `pulse/sdk.py` — SDK: `LiveCapture` (device capture), `DeviceKey` (device signing) and `PulseAPI` (backend client).
+- `pulse/verification_api.py` — verification API (`pulse-server`): authenticated key and session management, SQLite-backed single-use challenges, signature checks and server-side scoring.
 - `pulse/desktop.py` — desktop app with a consent checkbox, a visible ACTIVE/STOPPED status and live per-window summaries. It can optionally show an experimental model score, and it saves nothing to disk.
 - `pulse/recorder.py` — consent-based Windows recorder (Raw Input). It writes only 5-second feature summaries to a local JSONL file and never key identities, text or cursor positions. Input that was synthesized in software is counted separately and excluded from the features.
 
@@ -123,13 +123,9 @@ Fixture results (simulated players, not real data; bot types held out of trainin
 
 Bots that imitate human movement curves remain the hard case, and catching them costs rejected humans. These numbers only show the tools working. Real recordings are needed to know whether the features hold up: real mice report at very regular rates, and real players vary far more than the simulation.
 
-### Session attestation (v0.3)
+### Session attestation and verification API
 
-Experimental Ed25519 signing, trusted public-key enrollment, short-lived session/key-bound challenges and single-process atomic replay protection are implemented in `pulse/session_attestation.py`. The HMAC research module is unchanged. No hardware-backed keys, live desktop signing or network verifier are implemented yet. See [protocol and setup](docs/session-attestation.md).
-
-### Verification API (v0.4)
-
-An experimental loopback HTTP service provides authenticated enrollment, session authorization, challenge issuance and verification, with SQLite-backed atomic replay protection. See [API setup and threat model](docs/verification-api.md). No public deployment or proof-of-human guarantee is provided.
+Devices sign a short-lived, single-use challenge together with their window summary using Ed25519, and the verification API scores that signed evidence itself, so a modified client can't sign its own score. See the [SDK guide](docs/sdk.md), [protocol](docs/session-attestation.md) and [API threat model](docs/verification-api.md). No hardware-backed keys, public deployment or proof-of-human guarantee are provided.
 
 ## Contributing
 

@@ -1,4 +1,13 @@
-"""Local, authenticated verification API with durable SQLite challenge state."""
+"""Authenticated verification API with durable SQLite challenge state.
+
+Devices sign window evidence (see ``pulse.session_attestation``); this
+service checks key, session, challenge freshness, single use and signature in
+one transaction, then scores the signed window itself. Window evidence is
+scored in memory and never stored.
+
+    PULSE_ADMIN_TOKEN=... PULSE_SERVICE_TOKEN=... \
+        python -m pulse.verification_api --db private/verification.db --model private/model.json
+"""
 import argparse
 import hmac
 import json
@@ -12,9 +21,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from pulse.session_attestation import _hex, _session, _message, key_id
+from pulse import __version__
+from pulse.session_attestation import (VERSION, _hex, _message, _session,
+                                       key_id, policy_digest)
 
-MAX_BODY = 8192
+MAX_BODY = 16384
 
 
 class Rejected(Exception):
@@ -126,14 +137,14 @@ class Store:
             require(db.execute("SELECT count(*) FROM pending WHERE session_id=?", (session,)).fetchone()[0] < 4, 429, "session_capacity")
             nonce = secrets.token_hex(32)
             db.execute("INSERT INTO pending VALUES (?, ?, ?, ?, ?)", (nonce, session, kid, now, now+self.ttl))
-            return {"version": 1, "session_id": session, "key_id": kid, "nonce": nonce,
+            return {"version": VERSION, "session_id": session, "key_id": kid, "nonce": nonce,
                     "issued_at": now, "expires_at": now+self.ttl}
 
     def verify(self, session, kid, envelope):
-        fields(envelope, ("challenge", "claim", "signature"))
-        c, claim, signature = envelope["challenge"], envelope["claim"], envelope["signature"]
+        fields(envelope, ("challenge", "window", "signature"))
+        c, window, signature = envelope["challenge"], envelope["window"], envelope["signature"]
         try:
-            message = _message(c, claim)
+            message = _message(c, window)
         except (ValueError, TypeError, KeyError, OverflowError):
             raise Rejected(400, "malformed_attestation") from None
         require(_hex(signature, 128), reason="malformed_signature")
@@ -159,6 +170,24 @@ class Store:
             return {"valid": True, "reason": "ok"}
 
 
+def assess(window, scorer=None, threshold=0.5):
+    """Score signed window evidence. Evidence for review, never a verdict."""
+    if scorer is None:
+        return {"result": "not_scored", "score_bps": None, "policy_sha256": None}
+    digest = policy_digest(scorer, threshold)
+    try:
+        score = scorer(window)
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return {"result": "invalid_window", "score_bps": None, "policy_sha256": digest}
+    if score is None:
+        result = "insufficient_input"
+    else:
+        result = "consistent_with_live_input" if score > threshold else "needs_review"
+    return {"result": result,
+            "score_bps": None if score is None else round(score * 10000),
+            "policy_sha256": digest}
+
+
 ADMIN = {
     "/v1/keys": ("public_key",),
     "/v1/keys/revoke": ("key_id",),
@@ -171,7 +200,7 @@ SERVICE = {
 }
 
 
-def dispatch(store, path, data):
+def dispatch(store, path, data, scorer=None, threshold=0.5):
     fields(data, (ADMIN | SERVICE)[path])
     if path == "/v1/keys":
         return 201, {"key_id": store.enroll(data["public_key"])}
@@ -185,7 +214,10 @@ def dispatch(store, path, data):
     elif path == "/v1/challenges":
         return 201, store.issue(data["session_id"], data["key_id"])
     elif path == "/v1/verify":
-        return 200, store.verify(data["session_id"], data["key_id"], data["envelope"])
+        result = store.verify(data["session_id"], data["key_id"], data["envelope"])
+        result["assessment"] = (assess(data["envelope"]["window"], scorer, threshold)
+                                if result["valid"] else None)
+        return 200, result
     return 200, {"ok": True}
 
 
@@ -193,7 +225,8 @@ def token(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value) is not None
 
 
-def make_server(store, admin_token, service_token, port=8080):
+def make_server(store, admin_token, service_token, port=8080, *,
+                scorer=None, threshold=0.5):
     if not token(admin_token) or not token(service_token) or admin_token == service_token:
         raise ValueError("Distinct random admin and service tokens required")
 
@@ -205,7 +238,7 @@ def make_server(store, admin_token, service_token, port=8080):
             super().setup()
 
         def log_message(self, *args):
-            pass  # No request, header, token, or claim logging.
+            pass  # No request, header, token or window logging.
 
         def reply(self, status, data):
             raw = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -232,7 +265,8 @@ def make_server(store, admin_token, service_token, port=8080):
                 require(0 < size <= MAX_BODY, 413, "body_size")
                 raw = self.rfile.read(size)
                 require(len(raw) == size, reason="incomplete_body")
-                status, result = dispatch(store, self.path, strict_json(raw))
+                status, result = dispatch(store, self.path, strict_json(raw),
+                                          scorer, threshold)
             except Rejected as exc:
                 status, result = exc.status, {"error": exc.reason}
             except (sqlite3.Error, OSError):
@@ -247,13 +281,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True)
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--model", help="model.json from `pulse.model train`")
+    parser.add_argument("--threshold", type=float, default=0.5)
     args = parser.parse_args()
+    scorer = None
+    if args.model:
+        from pulse.model import HybridScorer, load
+        scorer = HybridScorer(load(args.model))
     admin = os.environ.get("PULSE_ADMIN_TOKEN")
     service = os.environ.get("PULSE_SERVICE_TOKEN")
     if not token(admin) or not token(service) or admin == service:
         parser.error("Set distinct random PULSE_ADMIN_TOKEN and PULSE_SERVICE_TOKEN")
-    with make_server(Store(args.db), admin, service, args.port) as server:
-        print("Pulse verification API listening on", server.server_address)
+    with make_server(Store(args.db), admin, service, args.port,
+                     scorer=scorer, threshold=args.threshold) as server:
+        print(f"Pulse {__version__} verification API listening on "
+              f"{server.server_address} (model {'loaded' if scorer else 'not loaded'})")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
