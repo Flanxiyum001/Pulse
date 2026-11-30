@@ -122,6 +122,10 @@ Bots that imitate human movement curves remain the hard case, and catching them 
 
 Experimental Ed25519 signing, trusted public-key enrollment, short-lived session/key-bound challenges and single-process atomic replay protection are implemented in `pulse/session_attestation.py`. The HMAC research module is unchanged. No hardware-backed keys, live desktop signing or network verifier are implemented yet. See [protocol and setup](docs/session-attestation.md).
 
+### Verification API (v0.4)
+
+An experimental loopback HTTP service provides authenticated enrollment, session authorization, challenge issuance and verification, with SQLite-backed atomic replay protection. See [API setup and threat model](docs/verification-api.md). No public deployment or proof-of-human guarantee is provided.
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
