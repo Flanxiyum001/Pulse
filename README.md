@@ -65,7 +65,15 @@ Pre-alpha. No production verification, trained classifier, security audit or liv
 - `research/baseline.py` — a naive "too regular" scripted-input baseline for later comparisons. It is not a detector.
 - `research/attestation.py` — signed, nonce-bound, single-use session attestations (HMAC placeholder for hardware-backed keys).
 
-Run the tests with `python3 -m unittest tests.test_features tests.test_keystroke tests.test_baseline tests.test_attestation`.
+- `research/recorder.py` — consent-based Windows recorder (Raw Input). It writes only 5-second feature summaries to a local JSONL file and never key identities, text or cursor positions. Input that was synthesized in software is counted separately and excluded from the features.
+
+Record a session on Windows (stop with Ctrl+C):
+
+```
+python -m research.recorder --out session.jsonl --minutes 10
+```
+
+Run the tests with `python3 -m unittest tests.test_features tests.test_keystroke tests.test_baseline tests.test_attestation tests.test_recorder`.
 
 ## Contributing
 
