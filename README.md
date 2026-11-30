@@ -12,7 +12,7 @@ Authentication verifies a login, not necessarily the activity that follows it. P
 
 1. A consent-based desktop client that derives timing and movement features locally.
 2. A behavioral model that estimates whether observed input is consistent with live physical interaction.
-3. Fresh, device-bound signed session attestations with replay protection.
+3. Fresh, key-bound signed session attestations with replay protection; hardware-backed device binding is planned.
 4. An organizer dashboard and opt-in Discord integration for tournament review.
 
 Pulse is not an identity proof, a guarantee of human authorship, or proof that a player is not using AI assistance. It is not a replacement for existing anti-cheat or authentication systems. Synthetic input, compromised clients, device differences, inactivity and accessibility tools can undermine its signals. Uncertain sessions should be reviewed, not automatically punished.
@@ -58,7 +58,7 @@ Measure false acceptance and false rejection rates on held-out participants and 
 
 ## Status
 
-Pre-alpha. No production verification, validated real-world classifier, security audit or live integration exists yet. Everything lives in one standard-library Python package, `pulse/` (Python 3.10+, no dependencies). The Windows capture code has not yet been validated on real hardware, and no participant dataset or trained model is bundled.
+Pre-alpha. No production verification, validated real-world classifier, security audit or live integration exists yet. Everything lives in `pulse/` (Python 3.10+); the capture and research toolkit remains standard-library-only, while asymmetric attestation requires cryptography. The Windows capture code has not yet been validated on real hardware, and no participant dataset or trained model is bundled.
 
 - [Windows setup and manual verification](docs/windows-setup.md): desktop app and recorder.
 - [Model, dataset and evaluation](docs/behavioral-intelligence.md): recording, training and limitations.
@@ -66,7 +66,7 @@ Pre-alpha. No production verification, validated real-world classifier, security
 - [Launch checklist](docs/launch-checklist.md): what has to be true before a public release.
 - [Participant consent form](docs/consent-form.md): template for recording sessions.
 
-Run the tests with `python -m unittest discover -s tests -v`.
+Install `requirements-attestation.txt` for asymmetric signing, then run the tests with `python -m unittest discover -s tests -v`.
 
 ### Package layout (`pulse/`)
 
@@ -122,6 +122,14 @@ Fixture results (simulated players, not real data; bot types held out of trainin
 | Humans rejected | 0% | 0% | 19% |
 
 Bots that imitate human movement curves remain the hard case, and catching them costs rejected humans. These numbers only show the tools working. Real recordings are needed to know whether the features hold up: real mice report at very regular rates, and real players vary far more than the simulation.
+
+### Session attestation (v0.3)
+
+Experimental Ed25519 signing, trusted public-key enrollment, short-lived session/key-bound challenges and single-process atomic replay protection are implemented in `pulse/session_attestation.py`. The HMAC research module is unchanged. No hardware-backed keys, live desktop signing or network verifier are implemented yet. See [protocol and setup](docs/session-attestation.md).
+
+### Verification API (v0.4)
+
+An experimental loopback HTTP service provides authenticated enrollment, session authorization, challenge issuance and verification, with SQLite-backed atomic replay protection. See [API setup and threat model](docs/verification-api.md). No public deployment or proof-of-human guarantee is provided.
 
 ## Contributing
 
