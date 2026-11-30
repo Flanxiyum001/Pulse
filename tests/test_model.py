@@ -2,9 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from research import dataset as ds
-from research.evaluate import evaluate, SCORERS
-from research.model import (LogisticModel, extract_features, load, save,
+from pulse import dataset as ds
+from pulse.evaluate import evaluate, SCORERS
+from pulse.model import (LogisticModel, extract_features, load, save,
                             train)
 from tests.test_dataset_eval import fake_human_session
 

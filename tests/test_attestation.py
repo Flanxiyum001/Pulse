@@ -1,5 +1,5 @@
 import unittest
-from research.attestation import Verifier, create_attestation
+from pulse.attestation import Verifier, create_attestation
 
 KEY = b"k" * 32
 

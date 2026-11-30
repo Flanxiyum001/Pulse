@@ -13,7 +13,7 @@ Protocol:
      the test group. Small samples make these numbers noisy - report counts.
 
 Usage:
-    python -m research.evaluate --root data --target-far 0.01
+    python -m pulse.evaluate --root data --target-far 0.01
 """
 import argparse
 import hashlib
@@ -21,7 +21,7 @@ import json
 import sys
 from typing import Callable, Mapping, Sequence
 
-from research.dataset import Window, load_dataset
+from pulse.dataset import Window, load_dataset
 
 Scorer = Callable[[Mapping], float | None]
 
@@ -53,12 +53,12 @@ def regularity_score(summary: Mapping, min_events: int = 20) -> float | None:
 
 
 def _fit_logistic(train_windows: Sequence[Window]) -> Scorer:
-    from research.model import train
+    from pulse.model import train
     return train(train_windows)
 
 
 def _fit_hybrid(train_windows: Sequence[Window]) -> Scorer:
-    from research.model import HybridScorer, train
+    from pulse.model import HybridScorer, train
     return HybridScorer(train(train_windows))
 
 

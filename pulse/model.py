@@ -9,8 +9,8 @@ Limits to keep in mind:
   - The score is evidence for review, not a verdict about a person.
 
 Usage:
-    python -m research.model train --root data --out model.json
-    python -m research.evaluate --scorer logistic --target-far 0.01
+    python -m pulse.model train --root data --out model.json
+    python -m pulse.evaluate --scorer logistic --target-far 0.01
 """
 import argparse
 import json
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from research.dataset import Window, load_dataset
+from pulse.dataset import Window, load_dataset
 
 MIN_MOTION_EVENTS = 20
 MIN_KEYSTROKES = 5
@@ -220,7 +220,7 @@ class HybridScorer:
                 and n != "injected" and not f.get(n + "_missing")]
 
     def __call__(self, summary: Mapping) -> float | None:
-        from research.baseline import regularity_flags
+        from pulse.baseline import regularity_flags
         if summary.get("injected_count"):
             return 0.0
         flags = regularity_flags(motion=summary.get("motion"),
@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
             model = train(load_dataset(args.root), l2=args.l2, epochs=args.epochs)
             save(model, args.out)
             print(f"Saved {args.out}. Measure it with: "
-                  "python -m research.evaluate --scorer logistic")
+                  "python -m pulse.evaluate --scorer logistic")
         else:
             model = load(args.model)
             for n, wt in sorted(zip(model.names, model.weights), key=lambda p: -abs(p[1])):

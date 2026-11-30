@@ -1,7 +1,7 @@
 import random
 import unittest
-from research.baseline import regularity_flags
-from research.features import Motion, summarize_motion
+from pulse.baseline import regularity_flags
+from pulse.features import Motion, summarize_motion
 
 
 class BaselineTest(unittest.TestCase):

@@ -1,41 +1,49 @@
-# Pulse v0.1 — Windows live diagnostics
+# Pulse — Windows setup and manual verification
 
 Experimental local sensor research, not a human detector or anti-cheat.
 
 ## Setup
 
-Install Python 3.10+ for Windows with Tcl/Tk enabled. From PowerShell in the repository:
+Install Python 3.10+ for Windows with Tcl/Tk enabled (the default python.org installer includes it). There is nothing else to install. From PowerShell in the repository:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-windows.txt
-.\.venv\Scripts\python.exe -m pulse.desktop
+py -m pulse.desktop
 ```
 
-Review the disclosure, check consent, and click **Start monitoring**. Move the mouse or press non-sensitive test keys. The window updates roughly every second; click **Stop monitoring** or close it to end collection. Restarting requires consent again. No administrator privileges, data export, network service, or auto-start are intended.
+Review the disclosure, tick the consent box and click **Start monitoring**. Every 5 seconds the window shows a summary of your mouse and keyboard timing. Click **Stop monitoring** or close the window to end collection. Restarting requires consent again. No administrator rights, network service or auto-start are used, and the desktop app writes nothing to disk.
 
-## Diagnostics and limitations
-
-The Windows listener uses pynput OS input callbacks. The app keeps only the latest cursor position and event time within the current window, counters, and running moments. It ignores the keyboard callback's key payload; the library/OS necessarily handles input transiently. No key labels, text, raw event history or per-key dwell time are stored by Pulse. Key presses may include auto-repeat. Cursor deltas are screen pixels, not hardware raw counts, and games that lock or hide the cursor may not produce representative motion. Timing measures callback arrival, not hardware entropy. Empty windows are not evidence of automation. Synthetic or injected events can look like physical ones. No classification, signing, device integrity check, or anti-cheat compatibility is implemented.
-
-Diagnostic summaries are displayed locally and replaced each window; stop clears them. The application does not intentionally write logs or transmit data. Do not run during sensitive activity or distribute to participants before independent privacy and Windows testing.
-
-## Tests
-
-From the repository root:
+To see an experimental model score as well, pass a trained model (see [the model guide](behavioral-intelligence.md)):
 
 ```powershell
-py -m unittest discover -s tests -v
+py -m pulse.desktop --model private\model.json --threshold 0.5
 ```
 
-These unit tests require only Python and exercise synthetic inputs. Manual Windows acceptance checklist:
+To record labeled sessions for a dataset, use the recorder instead. It asks for consent in the console and writes only per-window summaries:
 
-- Start without consent: no monitoring.
-- Consent and start: active status; input counts change when moving/pressing keys.
-- Idle: empty windows appear.
-- Stop/close: display clears and counts cease; restart requires fresh consent.
-- Test on multiple devices and games (with organizer permission), including cursor confinement.
-- Inspect processes and network/file activity; verify no unexpected logging or transmission.
-- Confirm listener failures stop collection and are visible.
+```powershell
+py -m pulse.dataset record --root private\data --participant P01 --device desk-pc --condition ranked --minutes 10
+```
 
-Live Windows behavior is not validated by the synthetic tests.
+## How capture works
+
+Pulse uses the Windows Raw Input API through a hidden message-only window. Because it reads the relative mouse movement that games use, it keeps working when a game locks or hides the cursor. It does not install a system-wide hook.
+
+- **Kept for one window, then discarded:** relative mouse steps with timestamps, and key down/up times. Each key is mapped to an anonymous number that is reset every window.
+- **Never stored or shown:** which keys were pressed, text, cursor positions, screenshots or audio.
+- **Software-injected input** (from `SendInput`, which macro tools use) is counted separately and excluded from the features. Hardware devices that imitate a real mouse or keyboard are not detected this way.
+- **Absolute mouse input** (drawing tablets, Remote Desktop) is counted separately and excluded.
+
+Timing is measured when Windows delivers each event to Pulse, not at the hardware, so expect about 1 ms of jitter. An empty window is not evidence of automation.
+
+## Manual acceptance checklist
+
+- Start without consent: nothing is monitored.
+- Consent and start: status shows ACTIVE, and the mouse and keystroke counts change as you use them.
+- Idle: windows show zero input, and the model (if loaded) reports "not enough input".
+- In a game that locks the cursor (with organizer permission): mouse moves are still counted.
+- Run a simple macro tool: "Software-injected" increases.
+- Stop or close: the display clears and counts stop. Restarting requires fresh consent.
+- Check Task Manager and the network/file activity: no unexpected logging or transmission.
+- If capture fails, the app shows an error and stops instead of silently continuing.
+
+The automated tests (`py -m unittest discover -s tests -v`) use simulated input only. They don't validate live Windows behavior.
