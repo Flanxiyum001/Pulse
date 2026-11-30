@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pulse-presence"
+dynamic = ["version"]
+description = "Developer preview: privacy-preserving evidence of live physical input for online sessions"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Private :: Do Not Upload",
+]
+
+[project.scripts]
+pulse-desktop = "pulse.desktop:main"
+pulse-record = "pulse.recorder:main"
+pulse-dataset = "pulse.dataset:main"
+pulse-model = "pulse.model:main"
+pulse-evaluate = "pulse.evaluate:main"
+pulse-server = "pulse.server:main"
+
+[tool.setuptools]
+packages = ["pulse"]
+
+[tool.setuptools.dynamic]
+version = {attr = "pulse.__version__"}

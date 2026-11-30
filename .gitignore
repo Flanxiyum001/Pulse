@@ -8,3 +8,6 @@ private/
 data/
 *.jsonl
 model.json
+build/
+dist/
+*.egg-info/
