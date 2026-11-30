@@ -28,6 +28,15 @@ from pulse.session_attestation import (VERSION, _hex, _message, _session,
 MAX_BODY = 16384
 
 
+# Server assessment result -> label stored for registered tournament players.
+DASHBOARD_LABELS = {"consistent_with_live_input": "human_like",
+                    "needs_review": "needs_review"}
+
+
+def _invalid(reason):
+    return {"valid": False, "reason": reason, "assessment": None}
+
+
 class Rejected(Exception):
     def __init__(self, status, reason):
         self.status, self.reason = status, reason
@@ -71,6 +80,15 @@ class Store:
             db.execute("CREATE TABLE IF NOT EXISTS pending (nonce TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), key_id TEXT NOT NULL REFERENCES keys(id), issued INTEGER NOT NULL, expires INTEGER NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS pending_session ON pending(session_id)")
             db.execute("CREATE INDEX IF NOT EXISTS pending_expiry ON pending(expires)")
+            db.execute("""CREATE TABLE IF NOT EXISTS tournaments (
+                id TEXT PRIMARY KEY)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS tournament_players (
+                tournament_id TEXT NOT NULL REFERENCES tournaments(id),
+                player_id TEXT NOT NULL, session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id),
+                consent_at INTEGER NOT NULL, accepted_at INTEGER,
+                label TEXT, receipt_seq INTEGER NOT NULL DEFAULT 0,
+                reviewed_seq INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(tournament_id, player_id))""")
 
     @contextmanager
     def transaction(self):
@@ -140,7 +158,13 @@ class Store:
             return {"version": VERSION, "session_id": session, "key_id": kid, "nonce": nonce,
                     "issued_at": now, "expires_at": now+self.ttl}
 
-    def verify(self, session, kid, envelope):
+    def verify(self, session, kid, envelope, scorer=None, threshold=0.5):
+        """Check and consume the challenge, then score the signed window.
+
+        Returns {"valid", "reason", "assessment"}. Registered tournament
+        players get the *server-computed* label recorded in the same
+        transaction that consumes the nonce.
+        """
         fields(envelope, ("challenge", "window", "signature"))
         c, window, signature = envelope["challenge"], envelope["window"], envelope["signature"]
         try:
@@ -156,18 +180,26 @@ class Store:
             if row is None or not row[2] <= now < row[3]:
                 if row is not None:
                     db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
-                return {"valid": False, "reason": "unknown_expired_or_used_nonce"}
+                return _invalid("unknown_expired_or_used_nonce")
             if row != (session, kid, c["issued_at"], c["expires_at"]):
-                return {"valid": False, "reason": "challenge_mismatch"}
+                return _invalid("challenge_mismatch")
             try:
                 key.verify(bytes.fromhex(signature), message)
             except InvalidSignature:
-                return {"valid": False, "reason": "bad_signature"}
-            if not row[2] <= self.now() < row[3]:
+                return _invalid("bad_signature")
+            accepted_at = self.now()
+            if not row[2] <= accepted_at < row[3]:
                 db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
-                return {"valid": False, "reason": "unknown_expired_or_used_nonce"}
+                return _invalid("unknown_expired_or_used_nonce")
+            assessment = assess(window, scorer, threshold)
             db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
-            return {"valid": True, "reason": "ok"}
+            # Record minimal evidence only for explicitly registered players.
+            # The receipt and nonce consumption commit together.
+            db.execute("""UPDATE tournament_players SET accepted_at=?, label=?,
+                receipt_seq=receipt_seq+1 WHERE session_id=?""",
+                       (accepted_at, DASHBOARD_LABELS.get(assessment["result"], "uncertain"),
+                        session))
+            return {"valid": True, "reason": "ok", "assessment": assessment}
 
 
 def assess(window, scorer=None, threshold=0.5):
@@ -214,10 +246,8 @@ def dispatch(store, path, data, scorer=None, threshold=0.5):
     elif path == "/v1/challenges":
         return 201, store.issue(data["session_id"], data["key_id"])
     elif path == "/v1/verify":
-        result = store.verify(data["session_id"], data["key_id"], data["envelope"])
-        result["assessment"] = (assess(data["envelope"]["window"], scorer, threshold)
-                                if result["valid"] else None)
-        return 200, result
+        return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
+                                 scorer, threshold)
     return 200, {"ok": True}
 
 

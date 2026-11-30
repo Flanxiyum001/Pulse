@@ -127,6 +127,10 @@ Bots that imitate human movement curves remain the hard case, and catching them 
 
 Devices sign a short-lived, single-use challenge together with their window summary using Ed25519, and the verification API scores that signed evidence itself, so a modified client can't sign its own score. See the [SDK guide](docs/sdk.md), [protocol](docs/session-attestation.md) and [API threat model](docs/verification-api.md). No hardware-backed keys, public deployment or proof-of-human guarantee are provided.
 
+### Tournament dashboard and Discord summaries (v0.5)
+
+An authenticated local organizer console manages consented player/session registration, freshness of accepted signed claims, manual receipt acknowledgement and consent withdrawal. A one-shot official Discord bot REST publisher sends aggregate tournament counts only after explicit operator action. See [setup and limitations](docs/tournament-dashboard.md). No live Discord deployment, player identity verification or automated enforcement is included.
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
