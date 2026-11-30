@@ -58,7 +58,9 @@ Measure false acceptance and false rejection rates on held-out participants and 
 
 ## Status
 
-Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The initial development focus is a dependency-free, offline feature-extraction baseline. Python 3.10+ is the proposed research environment.
+Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The offline feature baseline and experimental Windows live diagnostics are implemented. The live Windows collector has not yet been manually validated. Python 3.10+ is the research environment.
+
+See [Windows setup and manual verification](docs/windows-setup.md) to try the opt-in desktop prototype. Run the platform-independent tests with `python -m unittest discover -s tests -v`.
 
 ## Contributing
 
