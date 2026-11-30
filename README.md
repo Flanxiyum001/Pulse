@@ -58,7 +58,14 @@ Measure false acceptance and false rejection rates on held-out participants and 
 
 ## Status
 
-Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The initial development focus is a dependency-free, offline feature-extraction baseline. Python 3.10+ is the proposed research environment.
+Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The initial development focus is a dependency-free, offline research prototype (Python 3.10+, standard library only):
+
+- `research/features.py` — mouse-motion timing and step features.
+- `research/keystroke.py` — keystroke dwell, flight and rollover features, with no key identity.
+- `research/baseline.py` — a naive "too regular" scripted-input baseline for later comparisons. It is not a detector.
+- `research/attestation.py` — signed, nonce-bound, single-use session attestations (HMAC placeholder for hardware-backed keys).
+
+Run the tests with `python3 -m unittest tests.test_features tests.test_keystroke tests.test_baseline tests.test_attestation`.
 
 ## Contributing
 
