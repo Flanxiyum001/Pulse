@@ -50,11 +50,14 @@ def strict_json(raw):
 
 
 class Store:
-    def __init__(self, path, *, ttl=30, limit=4096, clock=time.time):
+    def __init__(self, path, *, ttl=30, limit=4096, clock=time.time, approved_policies=None):
         require(type(ttl) is int and 1 <= ttl <= 120)
         require(type(limit) is int and limit > 0)
         require(str(path) != ":memory:")
         self.path, self.ttl, self.limit, self.clock = str(path), ttl, limit, clock
+        self.approved_policies = None if approved_policies is None else frozenset(approved_policies)
+        if self.approved_policies is not None:
+            require(bool(self.approved_policies) and all(_hex(p, 64) for p in self.approved_policies))
         with self.transaction() as db:
             db.execute("CREATE TABLE IF NOT EXISTS keys (id TEXT PRIMARY KEY, public BLOB NOT NULL, active INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, key_id TEXT NOT NULL REFERENCES keys(id), active INTEGER NOT NULL)")
@@ -109,6 +112,7 @@ class Store:
             require(db.execute("UPDATE keys SET active=0 WHERE id=?", (kid,)).rowcount == 1, 404, "unknown_key")
             db.execute("UPDATE sessions SET active=0 WHERE key_id=?", (kid,))
             db.execute("DELETE FROM pending WHERE key_id=?", (kid,))
+            db.execute("DELETE FROM pilot_credentials WHERE session_id IN (SELECT id FROM sessions WHERE key_id=?)", (kid,))
 
     def authorize(self, session, kid):
         require(_session(session) and _hex(kid, 64))
@@ -122,6 +126,7 @@ class Store:
         with self.transaction() as db:
             require(db.execute("UPDATE sessions SET active=0 WHERE id=?", (session,)).rowcount == 1, 404, "unknown_session")
             db.execute("DELETE FROM pending WHERE session_id=?", (session,))
+            db.execute("DELETE FROM pilot_credentials WHERE session_id=?", (session,))
 
     @staticmethod
     def authorized_key(db, session, kid):
@@ -188,6 +193,8 @@ class Store:
                 key.verify(bytes.fromhex(signature), message)
             except InvalidSignature:
                 return {"valid": False, "reason": "bad_signature"}
+            if self.approved_policies is not None and claim["policy_sha256"] not in self.approved_policies:
+                return {"valid": False, "reason": "policy_not_approved"}
             accepted_at = self.now()
             if not row[2] <= accepted_at < row[3]:
                 db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
