@@ -52,28 +52,48 @@ def regularity_score(summary: Mapping, min_events: int = 20) -> float | None:
     return min(cvs) if cvs else None
 
 
-SCORERS: dict[str, Scorer] = {"regularity": regularity_score}
+def _fit_logistic(train_windows: Sequence[Window]) -> Scorer:
+    from research.model import train
+    return train(train_windows)
+
+
+# Each entry fits a scorer on training windows (or ignores them).
+SCORERS: dict[str, Callable[[Sequence[Window]], Scorer]] = {
+    "regularity": lambda _windows: regularity_score,
+    "logistic": _fit_logistic,
+}
+TRAINABLE = {"logistic"}
+
+
+def by_participant(w: Window) -> str:
+    return w.meta.participant
+
+
+def by_participant_or_bot_session(w: Window) -> str:
+    """Humans grouped by person; bots by session (used for inner splits)."""
+    return w.meta.participant if w.meta.label == "human" else w.meta.session_id
 
 
 def split_groups(windows: Sequence[Window], test_fraction: float = 0.5,
-                 salt: str = "pulse") -> tuple[list[Window], list[Window]]:
-    """Deterministically assign whole participants to calibration or test."""
+                 salt: str = "pulse", group_of: Callable[[Window], str] = by_participant
+                 ) -> tuple[list[Window], list[Window]]:
+    """Deterministically assign whole groups (participants) to one side."""
     def is_test(group: str) -> bool:
         h = hashlib.sha256(f"{salt}:{group}".encode()).digest()
         return h[0] / 256 < test_fraction
 
-    groups = sorted({w.meta.participant for w in windows})
+    groups = sorted({group_of(w) for w in windows})
     test_groups = {g for g in groups if is_test(g)}
     # Guarantee both splits contain each label when possible.
     for label in ("human", "automated"):
-        labeled = sorted({w.meta.participant for w in windows if w.meta.label == label})
+        labeled = sorted({group_of(w) for w in windows if w.meta.label == label})
         if len(labeled) >= 2:
             if not test_groups & set(labeled):
                 test_groups.add(labeled[0])
             if set(labeled) <= test_groups:
                 test_groups.discard(labeled[-1])
-    calib = [w for w in windows if w.meta.participant not in test_groups]
-    test = [w for w in windows if w.meta.participant in test_groups]
+    calib = [w for w in windows if group_of(w) not in test_groups]
+    test = [w for w in windows if group_of(w) in test_groups]
     return calib, test
 
 
@@ -129,21 +149,41 @@ def metrics(scored, threshold: float) -> dict[str, object]:
     return out
 
 
-def evaluate(windows: Sequence[Window], scorer: Scorer,
-             target_far: float = 0.01, salt: str = "pulse") -> dict[str, object]:
+def _require_both_labels(name: str, part: Sequence[Window]) -> None:
+    if {w.meta.label for w in part} != {"human", "automated"}:
+        raise ValueError(
+            f"{name} split needs both human and automated data from "
+            "different participants; record more participants or synth kinds")
+
+
+def evaluate(windows: Sequence[Window],
+             fit: Callable[[Sequence[Window]], Scorer],
+             target_far: float = 0.01, salt: str = "pulse",
+             trainable: bool = False) -> dict[str, object]:
+    """Fit, set the threshold and test on disjoint participants.
+
+    Test bots are whole synthetic kinds the scorer never saw. For trainable
+    scorers the calibration side is split again: train on one part, pick the
+    threshold on the other, so neither is tuned on its own training data.
+    """
     calib, test = split_groups(windows, salt=salt)
-    for name, part in (("calibration", calib), ("test", test)):
-        labels = {w.meta.label for w in part}
-        if labels != {"human", "automated"}:
-            raise ValueError(
-                f"{name} split needs both human and automated data from "
-                "different participants; record more participants or synth kinds")
-    threshold = choose_threshold(_scored(calib, scorer), target_far)
+    _require_both_labels("calibration", calib)
+    _require_both_labels("test", test)
+    if trainable:
+        train_part, tune_part = split_groups(
+            calib, salt=salt + ":inner", group_of=by_participant_or_bot_session)
+        _require_both_labels("training", train_part)
+        _require_both_labels("threshold-tuning", tune_part)
+    else:
+        train_part = tune_part = calib
+    scorer = fit(train_part)
+    threshold = choose_threshold(_scored(tune_part, scorer), target_far)
     return {
         "target_far": target_far,
+        "trained_on_windows": len(train_part) if trainable else 0,
         "calibration_participants": sorted({w.meta.participant for w in calib}),
         "test_participants": sorted({w.meta.participant for w in test}),
-        "calibration": metrics(_scored(calib, scorer), threshold),
+        "calibration": metrics(_scored(tune_part, scorer), threshold),
         "test": metrics(_scored(test, scorer), threshold),
     }
 
@@ -157,7 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     try:
         report = evaluate(load_dataset(args.root), SCORERS[args.scorer],
-                          args.target_far, args.salt)
+                          args.target_far, args.salt,
+                          trainable=args.scorer in TRAINABLE)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

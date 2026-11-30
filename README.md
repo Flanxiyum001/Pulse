@@ -85,7 +85,17 @@ python -m research.dataset list
 python -m research.evaluate --target-far 0.01
 ```
 
-Evaluation needs human sessions from at least two participants. On test fixtures, the regularity baseline rejects fixed-delay macros but accepts 100% of jittered-bot windows. That is the floor a real model has to beat.
+- `research/model.py` — a trainable logistic-regression model over window features. It skips windows with too little input instead of guessing, and `explain` shows which features drove a score. The evaluator trains it on some participants, sets the threshold on others and tests on held-out participants and bot types.
+
+Train and measure the model:
+
+```
+python -m research.model train --out model.json
+python -m research.model inspect --model model.json
+python -m research.evaluate --scorer logistic --target-far 0.01
+```
+
+Evaluation needs human sessions from at least two participants. On test fixtures, the regularity baseline rejects fixed-delay macros but accepts 100% of jittered-bot windows. That is the floor a real model has to beat. On the same fixtures, the logistic model separates the bot types it was trained on but accepted 100% of windows from bot types it never saw, including fixed-delay macros. Before any real claim, the model must generalize to held-out bot types and be tested on real recordings.
 
 Run the tests with `python3 -m unittest discover -s tests -t .`.
 

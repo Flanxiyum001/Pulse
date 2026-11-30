@@ -88,7 +88,7 @@ class EvaluateTest(unittest.TestCase):
             self.assertEqual({w.meta.label for w in part}, {"human", "automated"})
 
     def test_report(self):
-        report = evaluate(self.windows, regularity_score, target_far=0.0)
+        report = evaluate(self.windows, lambda _: regularity_score, target_far=0.0)
         test = report["test"]
         for key in ("far", "frr", "worst_participant_frr", "far_by_kind"):
             self.assertIn(key, test)
