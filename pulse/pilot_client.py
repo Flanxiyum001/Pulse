@@ -20,6 +20,40 @@ class PilotError(RuntimeError):
     pass
 
 
+def request_local(port, credential, path, body):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("POST", path, json.dumps(body, allow_nan=False).encode("ascii"),
+                     {"Content-Type": "application/json", "Authorization": "Bearer "+credential})
+        response = conn.getresponse()
+        raw = response.read(8193)
+        if response.status not in (200, 201) or len(raw) > 8192:
+            raise PilotError(f"Verification service rejected request (HTTP {response.status})")
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise PilotError("Invalid server response")
+        return result
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise PilotError("Local verification unavailable or invalid response") from exc
+    finally:
+        conn.close()
+
+
+def provision(port, session, public_key, admin, *, rotate=False):
+    """Trusted operator only; mint a credential without exposing global tokens."""
+    from pulse.session_attestation import _hex
+    if type(port) is not int or not 1 <= port <= 65535 or not _session(session) or not _hex(public_key, 64) or not token(admin):
+        raise ValueError("Invalid provisioning configuration")
+    kid = hashlib.sha256(bytes.fromhex(public_key)).hexdigest()
+    ctx = {"session_id": session, "key_id": kid}
+    if not rotate:
+        result = request_local(port, admin, "/v1/keys", {"public_key": public_key})
+        if result.get("key_id") != kid:
+            raise PilotError("Unexpected enrollment response")
+        request_local(port, admin, "/v1/sessions", ctx)
+    return request_local(port, admin, "/v1/pilot/credentials", ctx)
+
+
 class PilotClient:
     def __init__(self, port, session, key, credential):
         if type(port) is not int or not 1 <= port <= 65535 or not _session(session) or not token(credential):
@@ -28,22 +62,7 @@ class PilotClient:
         self.kid = key_id(key.public_key())
 
     def post(self, path, body):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
-        try:
-            conn.request("POST", path, json.dumps(body, allow_nan=False).encode("ascii"),
-                         {"Content-Type": "application/json", "Authorization": "Bearer "+self.credential})
-            response = conn.getresponse()
-            raw = response.read(8193)
-            if response.status not in (200, 201) or len(raw) > 8192:
-                raise PilotError(f"Verification service rejected request (HTTP {response.status})")
-            result = json.loads(raw)
-            if not isinstance(result, dict):
-                raise PilotError("Invalid server response")
-            return result
-        except (OSError, http.client.HTTPException, ValueError) as exc:
-            raise PilotError("Local verification unavailable or invalid response") from exc
-        finally:
-            conn.close()
+        return request_local(self.port, self.credential, path, body)
 
     def submit(self, window, *, consent=False, scorer=None, threshold=0.5):
         if consent is not True:
@@ -97,6 +116,11 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     gen = sub.add_parser("keygen")
     gen.add_argument("--key", required=True)
+    setup = sub.add_parser("provision", help="Trusted local operator: enroll and authorize a session")
+    setup.add_argument("--public-key", required=True)
+    setup.add_argument("--session", required=True)
+    setup.add_argument("--port", type=int, default=8080)
+    setup.add_argument("--rotate", action="store_true", help="Rotate token for an existing authorized session")
     run = sub.add_parser("run")
     run.add_argument("--key", required=True)
     run.add_argument("--session", required=True)
@@ -111,6 +135,12 @@ def main():
             if password != getpass.getpass("Repeat passphrase: "):
                 raise ValueError("Passphrases do not match")
             print("Public key:", generate_key(args.key, password))
+            return
+        if args.command == "provision":
+            result = provision(args.port, args.session, args.public_key,
+                               getpass.getpass("Administrator token: "), rotate=args.rotate)
+            print("Session:", args.session)
+            print("Scoped token (share privately; expires after two hours):", result["token"])
             return
         if sys.platform != "win32":
             raise PilotError("Live capture requires Windows")

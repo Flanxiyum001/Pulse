@@ -45,3 +45,7 @@ python -m unittest discover -s tests -p test_verification_api.py -v
 ```
 
 Test cases cover persistence, concurrent connections, replay, tampering, expiry, binding, revocation, closed sessions, capacity, duplicate JSON and HTTP role separation.
+
+## Scoped independent pilot credentials (v0.6)
+
+The administrator can POST `/v1/pilot/credentials` with `session_id` and `key_id` to mint or rotate a two-hour session-scoped bearer token for an active authorized session. The pilot client uses this token on `/v1/pilot/challenges` and `/v1/pilot/verify`, with the same request fields and response schema as the service routes. Tokens are stored only as SHA-256 digests and checked inside the challenge/verification transaction. The global service/admin routes still require their respective credentials. Rotation invalidates outstanding challenges; closed or revoked sessions are denied. This is for a trusted single-PC loopback test only. See [independent pilot setup](independent-pilot.md).

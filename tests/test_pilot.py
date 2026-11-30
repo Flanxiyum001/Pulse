@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pulse import tournament
-from pulse.pilot_client import PilotClient, PilotError, generate_key, read_key, run_capture
+from pulse.pilot_client import PilotClient, PilotError, generate_key, read_key, run_capture, provision
 from pulse.session_attestation import public_bytes
 from pulse.verification_api import Store, make_server
 
@@ -95,6 +95,18 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(public_bytes(read_key(path, "long-test-passphrase").public_key()).hex(), pub)
         with self.assertRaises(FileExistsError):
             generate_key(path, "long-test-passphrase")
+
+    def test_operator_provision_and_rotate(self):
+        key = Ed25519PrivateKey.generate()
+        pub = public_bytes(key.public_key()).hex()
+        first = provision(self.port, "new-session", pub, "a"*32)["token"]
+        tournament.register(self.store, "independent", "p02", "new-session", consent=True)
+        c = PilotClient(self.port, "new-session", key, first)
+        self.assertTrue(c.submit({}, consent=True)["valid"])
+        second = provision(self.port, "new-session", pub, "a"*32, rotate=True)["token"]
+        with self.assertRaises(PilotError):
+            c.submit({}, consent=True)
+        self.assertTrue(PilotClient(self.port, "new-session", key, second).submit({}, consent=True)["valid"])
 
     def test_capture_cleanup_on_failure(self):
         capture = Mock()

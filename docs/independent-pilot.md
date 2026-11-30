@@ -14,9 +14,15 @@ python -m pulse.pilot_client keygen --key private/pilot-key.pem
 
 Choose a strong passphrase when prompted. The command refuses to overwrite an existing key; the printed public key is safe to enroll. Restrict directory permissions (including Windows ACLs). Do not upload the private key. It is encrypted at rest, not hardware-backed.
 
-2. Using the admin API, POST the public key to /v1/keys, then POST a unique session ID and returned key ID to /v1/sessions. In the dashboard, create an opaque test tournament and register the test player/session only after consent.
+2. In a trusted operator terminal, provision the key and a unique session (replace PUBLIC_KEY with the printed public key):
 
-3. With the administrator credential, POST {"session_id":"pilot-01","key_id":"<returned key ID>"} to /v1/pilot/credentials. This returns a random token and expiry time. Copy only the scoped token into the pilot client when prompted, never give it the global admin/service token. Do not log or screenshot credentials. A new mint rotates the token and invalidates outstanding challenges. Token hashes are stored in SQLite; expiry is two hours. Session closure or key revocation blocks further access.
+```bash
+python -m pulse.pilot_client provision --public-key PUBLIC_KEY --session pilot-01
+```
+
+The tool prompts privately for the administrator token and prints a session-scoped token. It calls the administrator enrollment, session authorization and credential endpoints. If provisioning stops after session creation, retry with --rotate once you have confirmed the session is bound to the correct key. Never share the global administrator token.
+
+3. In the dashboard, create an opaque test tournament and register the test player/session only after consent. Copy the scoped token privately for the client prompt. A new mint (use --rotate) invalidates outstanding challenges; token hashes are stored in SQLite and expire after two hours. Session closure or key revocation blocks access. Do not log or screenshot secrets.
 
 4. On Windows, run:
 
