@@ -13,7 +13,7 @@ py -m pulse.dataset list   --root private\data
 ```
 
 - **Participant codes** must look like `P01`. Names, Discord tags and emails are rejected. Keep the code-to-person mapping offline.
-- **Consent** is required. A human session is only saved if the participant typed `yes` at the recorder's prompt, and sessions without recorded consent are refused when loading. That flag records the prompt, not a full informed-consent process, so obtain and document consent separately and honor withdrawal and deletion.
+- **Consent** is required. Before recording, have each player read and sign the [participant consent form](consent-form.md). Separately, a human session is only saved if the participant typed `yes` at the recorder's prompt, and sessions without recorded consent are refused when loading. That flag records the prompt, not a full informed-consent process, so obtain and document consent separately and honor withdrawal and deletion.
 - **Automated sessions** are generated offline by `synth`: fixed-delay macros, random-timing jitter, smooth constant-rate paths and human-shaped minimum-jerk strokes. Never run automation against a game or third-party service.
 - Never commit recordings or models. `private/`, `data/`, `*.jsonl` and `model.json` are git-ignored.
 

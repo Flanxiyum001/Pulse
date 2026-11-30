@@ -41,7 +41,7 @@ Tournament dashboard / Discord integration
 - [ ] Phase 3: Session signing, freshness and replay protection.
 - [ ] Phase 4: Tournament dashboard and authorized Discord integration.
 - [ ] Phase 5: Opt-in community pilot and independent organizer feedback.
-- [ ] Phase 6: API and developer SDK after validation.
+- [ ] Phase 6: API and developer SDK after validation (developer preview built; public release gated on the [launch checklist](docs/launch-checklist.md)).
 
 ## MVP success criteria
 
@@ -62,6 +62,9 @@ Pre-alpha. No production verification, validated real-world classifier, security
 
 - [Windows setup and manual verification](docs/windows-setup.md): desktop app and recorder.
 - [Model, dataset and evaluation](docs/behavioral-intelligence.md): recording, training and limitations.
+- [SDK and verification server](docs/sdk.md): developer preview for integrating Pulse into apps.
+- [Launch checklist](docs/launch-checklist.md): what has to be true before a public release.
+- [Participant consent form](docs/consent-form.md): template for recording sessions.
 
 Run the tests with `python -m unittest discover -s tests -v`.
 
@@ -72,6 +75,8 @@ Run the tests with `python -m unittest discover -s tests -v`.
 - `pulse/keystroke.py` — keystroke dwell, flight and rollover features, with no key identity.
 - `pulse/baseline.py` — a naive "too regular" scripted-input baseline for later comparisons. It is not a detector.
 - `pulse/attestation.py` — signed, nonce-bound, single-use session attestations (HMAC placeholder for hardware-backed keys).
+- `pulse/sdk.py` — client SDK: consent-gated live capture, plus signing and sending windows to a server.
+- `pulse/server.py` — verification server: device enrollment, nonces, replay and signature checks, and server-side scoring.
 - `pulse/desktop.py` — desktop app with a consent checkbox, a visible ACTIVE/STOPPED status and live per-window summaries. It can optionally show an experimental model score, and it saves nothing to disk.
 - `pulse/recorder.py` — consent-based Windows recorder (Raw Input). It writes only 5-second feature summaries to a local JSONL file and never key identities, text or cursor positions. Input that was synthesized in software is counted separately and excluded from the features.
 

@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 from typing import Callable, Mapping
 
@@ -44,22 +45,42 @@ def create_attestation(device_id: str, key: bytes, session_id: str,
 class Verifier:
     """Issues nonces and verifies attestations exactly once each."""
 
-    def __init__(self, device_keys: Mapping[str, bytes],
+    def __init__(self, device_keys: Mapping[str, bytes] | None = None,
                  ttl_s: float = DEFAULT_TTL_S,
-                 clock: Callable[[], float] = time.time):
-        self._keys = dict(device_keys)
+                 clock: Callable[[], float] = time.time,
+                 max_pending: int = 10_000):
+        self._keys = dict(device_keys or {})
         self._ttl = ttl_s
         self._clock = clock
+        self._max_pending = max_pending
+        self._lock = threading.Lock()
         self._pending: dict[str, tuple[str, float]] = {}  # nonce -> (session, expiry)
 
+    def enroll(self, device_id: str, key: bytes) -> None:
+        if len(key) < 16:
+            raise ValueError("device key must be at least 16 bytes")
+        with self._lock:
+            self._keys[device_id] = bytes(key)
+
+    def revoke(self, device_id: str) -> bool:
+        with self._lock:
+            return self._keys.pop(device_id, None) is not None
+
     def issue_nonce(self, session_id: str) -> str:
-        self._expire()
-        nonce = secrets.token_urlsafe(16)
-        self._pending[nonce] = (session_id, self._clock() + self._ttl)
-        return nonce
+        with self._lock:
+            self._expire()
+            while len(self._pending) >= self._max_pending:  # drop oldest
+                self._pending.pop(next(iter(self._pending)))
+            nonce = secrets.token_urlsafe(16)
+            self._pending[nonce] = (session_id, self._clock() + self._ttl)
+            return nonce
 
     def verify(self, attestation: Mapping[str, object]) -> tuple[bool, str]:
-        """Return (ok, reason). A nonce is consumed on any well-formed attempt."""
+        """Return (ok, reason). A nonce is consumed once the signature checks out."""
+        with self._lock:
+            return self._verify(attestation)
+
+    def _verify(self, attestation: Mapping[str, object]) -> tuple[bool, str]:
         self._expire()
         try:
             payload = attestation["payload"]
