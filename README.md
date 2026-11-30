@@ -1,1 +1,69 @@
 # Pulse
+
+**Human presence. In real time.**
+
+Pulse is an early-stage research and engineering project exploring privacy-preserving, continuous human-presence verification for online sessions. We're starting with competitive esports and Discord-based tournament communities, with a planned pilot through Arise Esports.
+
+## Why Pulse?
+
+Authentication verifies a login, not necessarily the activity that follows it. Pulse aims to give applications an additional, session-level signal about physical interaction, without requiring cameras or collecting message contents.
+
+## What we are building
+
+1. A consent-based desktop client that derives timing and movement features locally.
+2. A behavioral model that estimates whether observed input is consistent with live physical interaction.
+3. Fresh, device-bound signed session attestations with replay protection.
+4. An organizer dashboard and opt-in Discord integration for tournament review.
+
+Pulse is not an identity proof, a guarantee of human authorship, or proof that a player is not using AI assistance. It is not a replacement for existing anti-cheat or authentication systems. Synthetic input, compromised clients, device differences, inactivity and accessibility tools can undermine its signals. Uncertain sessions should be reviewed, not automatically punished.
+
+## Architecture (planned)
+
+```text
+Opt-in input collection
+         |
+Local feature extraction
+         |
+Behavioral model + signal quality
+         |
+Signed session attestation
+         |
+Verification API
+         |
+Tournament dashboard / Discord integration
+```
+
+## Development roadmap
+
+- [ ] Phase 0: Threat model, consent design and validation protocol.
+- [ ] Phase 1: Local input feature extraction and Windows collector.
+- [ ] Phase 2: Labeled human and automated datasets; baseline evaluation.
+- [ ] Phase 3: Session signing, freshness and replay protection.
+- [ ] Phase 4: Tournament dashboard and authorized Discord integration.
+- [ ] Phase 5: Opt-in Arise Esports pilot and independent organizer feedback.
+- [ ] Phase 6: API and developer SDK after validation.
+
+## MVP success criteria
+
+Measure false acceptance and false rejection rates on held-out participants and devices; compare against simple baselines and scripted/replayed inputs; report coverage, uncertainty, resource usage, and accessibility impacts. Define acceptable thresholds with pilot organizers before using scores in decisions.
+
+## Privacy and security principles
+
+- Explicit opt-in, visible monitoring status and the ability to stop.
+- No typed text, key identities, microphone audio, webcam footage or screenshots collected in the MVP.
+- Derive aggregate features on-device; avoid transmitting raw input traces.
+- Minimize retention and provide participant deletion controls before a pilot.
+- Treat signatures as evidence of origin and freshness, not proof that sensor data is genuine.
+- Use official platform APIs and do not automate ordinary Discord user accounts.
+
+## Status
+
+Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The initial development focus is a dependency-free, offline feature-extraction baseline. Python 3.10+ is the proposed research environment.
+
+## Contributing
+
+Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
+
+---
+
+**Pulse — Don't just detect the fake. Verify evidence of human presence.**
