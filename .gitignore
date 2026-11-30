@@ -1,5 +1,10 @@
-# Local recordings: never commit participant data
-*.jsonl
 __pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local recordings and models: never commit participant data
+private/
 data/
+*.jsonl
 model.json

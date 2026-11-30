@@ -58,13 +58,21 @@ Measure false acceptance and false rejection rates on held-out participants and 
 
 ## Status
 
-Pre-alpha. No production verification, trained classifier, security audit or live integration exists yet. The initial development focus is a dependency-free, offline research prototype (Python 3.10+, standard library only):
+Pre-alpha. No production verification, validated real-world classifier, security audit or live integration exists yet. An experimental aggregate-based classifier, local training/evaluation CLI and optional desktop inference are implemented; no participant dataset or trained model is bundled. The offline feature baseline and experimental Windows live diagnostics are implemented. The live Windows collector has not yet been manually validated. Python 3.10+ is the research environment.
+
+See [Windows setup and manual verification](docs/windows-setup.md) to try the opt-in desktop prototype. Run the platform-independent tests with `python -m unittest discover -s tests -v`.
+
+See [behavioral intelligence setup and limitations](docs/behavioral-intelligence.md) for v0.2.
+
+### Research toolkit (`research/`)
+
+A dependency-free, standard-library research pipeline for recording, labeling, training and evaluating on held-out participants:
+
 
 - `research/features.py` — mouse-motion timing and step features.
 - `research/keystroke.py` — keystroke dwell, flight and rollover features, with no key identity.
 - `research/baseline.py` — a naive "too regular" scripted-input baseline for later comparisons. It is not a detector.
 - `research/attestation.py` — signed, nonce-bound, single-use session attestations (HMAC placeholder for hardware-backed keys).
-
 - `research/recorder.py` — consent-based Windows recorder (Raw Input). It writes only 5-second feature summaries to a local JSONL file and never key identities, text or cursor positions. Input that was synthesized in software is counted separately and excluded from the features.
 
 Record a session on Windows (stop with Ctrl+C):
@@ -109,8 +117,6 @@ Fixture results (simulated players, not real data; bot types held out of trainin
 | Humans rejected | 0% | 0% | 19% |
 
 Bots that imitate human movement curves remain the hard case, and catching them costs rejected humans. These numbers only show the tools working. Real recordings are needed to know whether the features hold up: real mice report at very regular rates, and real players vary far more than the simulation.
-
-Run the tests with `python3 -m unittest discover -s tests -t .`.
 
 ## Contributing
 
