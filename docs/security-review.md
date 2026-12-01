@@ -24,3 +24,7 @@ Engage an external security reviewer who did not author the implementation. Agre
 ## Release gate
 
 No independent auditor has been engaged. No certification or audit pass is claimed. Automated regression tests cannot clear the external review gate. Public deployment remains blocked on P-05 through P-10, actual Windows shutdown testing, independent review and retest, and the launch checklist.
+
+## Subsequent TPM signing preview
+
+P-05 remains open: an optional Windows P-256 provider path reduces private-key export exposure if verified on hardware, but does not establish remote key provenance or trusted input. See [TPM signing preview](tpm-signing.md). No independent audit or physical test has been completed.

@@ -10,7 +10,8 @@ import struct
 import sys
 from contextlib import contextmanager
 
-from pulse.session_attestation import key_id, parse_public, public_bytes, sign
+from cryptography.exceptions import InvalidSignature
+from pulse.session_attestation import key_id, parse_public, public_bytes
 
 PROVIDER = "Microsoft Platform Crypto Provider"
 SILENT = 0x40
@@ -189,7 +190,10 @@ class TPMDeviceKey:
             if key_id(self._backend.validate(key)) != self.key_id:
                 raise TPMError("Named key changed")
             signature=self._backend.sign(key,message)
-        verify_signature(self._public,signature,message)
+        try:
+            verify_signature(self._public,signature,message)
+        except InvalidSignature:
+            raise TPMError("Provider returned an invalid signature") from None
         return {"challenge":c,"window":w,"signature":signature.hex()}
 
     def delete(self,expected_key_id):

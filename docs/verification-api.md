@@ -50,3 +50,7 @@ Test cases cover persistence, concurrent connections, replay, tampering, expiry,
 ## Participant preview endpoints (v2 evidence)
 
 Administrator POST `/v1/participant/token` with `session_id`, `key_id` mints/rotates a two-hour scoped token. Participant POST `/v1/participant/challenges` and `/v1/participant/verify` use that token and the same bodies as service routes. Verification returns the existing v2 server assessment. Rotation clears pending challenges; session close, key revocation and roster withdrawal invalidate the credential. Only token digests are persisted. The reference server remains loopback-only.
+
+## P-256 enrollment preview
+
+Administrator-only POST `/v1/keys/p256` accepts `public_key` as a validated uncompressed P-256 point (130 hex characters). Existing Ed25519 enrollment is unchanged. The verifier chooses the algorithm from the enrolled key; a valid P-256 signature does not prove TPM provenance. See [TPM signing](tpm-signing.md).
