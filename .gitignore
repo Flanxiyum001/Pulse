@@ -11,3 +11,8 @@ model.json
 build/
 dist/
 *.egg-info/
+
+*.pem
+*.db
+*.sqlite
+*.sqlite3

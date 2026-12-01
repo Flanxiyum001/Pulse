@@ -46,3 +46,7 @@ python -m unittest discover -s tests -p test_verification_api.py -v
 ```
 
 Test cases cover persistence, concurrent connections, replay, tampering, expiry, binding, revocation, closed sessions, capacity, duplicate JSON and HTTP role separation.
+
+## Participant preview endpoints (v2 evidence)
+
+Administrator POST `/v1/participant/token` with `session_id`, `key_id` mints/rotates a two-hour scoped token. Participant POST `/v1/participant/challenges` and `/v1/participant/verify` use that token and the same bodies as service routes. Verification returns the existing v2 server assessment. Rotation clears pending challenges; session close, key revocation and roster withdrawal invalidate the credential. Only token digests are persisted. The reference server remains loopback-only.

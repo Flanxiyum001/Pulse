@@ -103,3 +103,7 @@ Failed requests raise `PulseError`, with `.status` and `.reason` (for example `4
 2. Never act on a single window. Look at trends across a session, together with other evidence.
 3. Give people a way to appeal. Trackpads, controllers and accessibility tools can score as atypical.
 4. Send window summaries only to your own Pulse API, and don't log them.
+
+## Scoped participant preview
+
+The administrator can mint a two-hour session credential with `admin.mint_participant(session_id, key_id)`. `ParticipantClient` accepts that token and a local `DeviceKey`, requests a v2 challenge, signs aggregate evidence and submits it with explicit consent. No global token is required on the participant PC. See [private release dry run](release-readiness.md). HTTPS validates certificates; the reference server is still loopback-only. This is not the old v1 claim protocol.

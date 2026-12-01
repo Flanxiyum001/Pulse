@@ -226,6 +226,9 @@ def _cmd_record(args: argparse.Namespace,
     if code == 0:
         _write_meta(root, meta)
         print(f"Saved session {meta.session_id}")
+    else:
+        # Failed or empty captures must not become training sessions.
+        (root / f"{meta.session_id}.jsonl").unlink(missing_ok=True)
     return code
 
 

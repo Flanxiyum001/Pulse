@@ -15,6 +15,7 @@ Stop at any time with Ctrl+C. Nothing is sent over the network.
 """
 import argparse
 import json
+import math
 import sys
 import threading
 import time
@@ -295,7 +296,11 @@ class RawInputSession:
     def stop(self) -> None:
         if self._handle and sys.platform == "win32":
             import ctypes
-            ctypes.windll.user32.PostMessageW(self._handle[0], 0x0010, 0, 0)  # WM_CLOSE
+            from ctypes import wintypes as w
+            post = ctypes.windll.user32.PostMessageW
+            post.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+            post.restype = w.BOOL
+            post(self._handle[0], 0x0010, 0, 0)  # WM_CLOSE
         if self._thread is not None:
             self._thread.join(timeout=2)
         self._thread = None
@@ -316,8 +321,10 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform != "win32":
         print("The recorder currently supports Windows only.", file=sys.stderr)
         return 2
-    if args.window <= 0:
-        p.error("--window must be positive")
+    if not math.isfinite(args.window) or args.window <= 0:
+        p.error("--window must be finite and positive")
+    if args.minutes is not None and (not math.isfinite(args.minutes) or args.minutes <= 0):
+        p.error("--minutes must be finite and positive")
 
     print(CONSENT_TEXT.format(window=args.window, out=args.out))
     if not args.yes and input('Type "yes" to start: ').strip().lower() != "yes":
@@ -335,12 +342,14 @@ def main(argv: list[str] | None = None) -> int:
     deadline = None if args.minutes is None else time.monotonic() + args.minutes * 60
     windows = 0
     print("Recording. Press Ctrl+C to stop.")
-    with open(args.out, "a", encoding="utf-8") as out:
-        try:
+    failed = False
+    try:
+        with open(args.out, "a", encoding="utf-8") as out:
             while deadline is None or time.monotonic() < deadline:
                 time.sleep(args.window)
                 if not capture.alive:
-                    print("\nInput capture stopped unexpectedly.", file=sys.stderr)
+                    print("Input capture stopped unexpectedly.", file=sys.stderr)
+                    failed = True
                     break
                 s = agg.flush()
                 write_summary(out, s)
@@ -350,12 +359,15 @@ def main(argv: list[str] | None = None) -> int:
                       f"injected={s['injected_count']} "
                       f"flags={','.join(s['regularity']['reasons']) or '-'}   ",
                       end="", flush=True)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            capture.stop()
+    except KeyboardInterrupt:
+        pass
+    except (OSError, ValueError, RuntimeError):
+        print("Recording failed; partial output must not be used for training.", file=sys.stderr)
+        failed = True
+    finally:
+        capture.stop()
     print(f"\nStopped. Wrote {windows} window summaries to {args.out}.")
-    return 0
+    return 1 if failed or windows == 0 else 0
 
 
 if __name__ == "__main__":

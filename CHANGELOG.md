@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0a1 — private release candidate (unreleased)
+
+- Preserve protocol v2 server-scored signed aggregate evidence; add scoped participant credentials and bounded consent-based pilot CLI.
+- Harden Python SDK transport and add private wheel/sdist CI on Windows and Linux.
+- Include preregistered beta validation and explicit launch blockers. No field validation, public deployment or package publication.
+
 ## 0.3.0a1 — developer preview (unreleased)
 
 - **Session attestation protocol v2:** devices sign their window summary instead of a self-computed label and score, and the verification API scores the signed evidence itself. v1 claim envelopes are rejected.
