@@ -1,0 +1,18 @@
+{
+  "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "challenge": {
+    "version": 1,
+    "key_id": "56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+    "session_id": "sdk-vector",
+    "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "issued_at": 1700000000,
+    "expires_at": 1700000030
+  },
+  "claim": {
+    "label": "uncertain",
+    "score_bps": null,
+    "policy_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "signature": "096b407993852d26fc13b6253d8d9e98aa491a3aff0884bf65df0cca1a4971e6761857b5732f0b53b7874910d5cc43ad30fff0c58b9de25e85a020c7f843df08"
+}
