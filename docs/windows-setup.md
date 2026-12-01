@@ -26,14 +26,14 @@ py -m pulse.dataset record --root private\data --participant P01 --device desk-p
 
 ## How capture works
 
-Pulse uses the Windows Raw Input API through a hidden message-only window. Because it reads the relative mouse movement that games use, it keeps working when a game locks or hides the cursor. It does not install a system-wide hook.
+Pulse uses the Windows Raw Input API through a hidden message-only window. Because it reads the relative mouse movement that games use, it is designed to keep working when a game locks or hides the cursor; this still requires hardware/game testing. It does not install a system-wide hook.
 
 - **Kept for one window, then discarded:** relative mouse steps with timestamps, and key down/up times. Each key is mapped to an anonymous number that is reset every window.
 - **Never stored or shown:** which keys were pressed, text, cursor positions, screenshots or audio.
-- **Software-injected input** (from `SendInput`, which macro tools use) is counted separately and excluded from the features. Hardware devices that imitate a real mouse or keyboard are not detected this way.
+- **Input marked as injected by the capture path** is counted separately and excluded from the features. Raw Input does not guarantee that software-generated input is identified; hardware emulation and other input paths may not be detected.
 - **Absolute mouse input** (drawing tablets, Remote Desktop) is counted separately and excluded.
 
-Timing is measured when Windows delivers each event to Pulse, not at the hardware, so expect about 1 ms of jitter. An empty window is not evidence of automation.
+Timing is measured when Windows delivers each event to Pulse, not at the hardware. Jitter and resource overhead have not yet been measured. An empty window is not evidence of automation.
 
 ## Manual acceptance checklist
 
@@ -41,7 +41,7 @@ Timing is measured when Windows delivers each event to Pulse, not at the hardwar
 - Consent and start: status shows ACTIVE, and the mouse and keystroke counts change as you use them.
 - Idle: windows show zero input, and the model (if loaded) reports "not enough input".
 - In a game that locks the cursor (with organizer permission): mouse moves are still counted.
-- Run a simple macro tool: "Software-injected" increases.
+- If separately authorized, test input injection in an isolated offline harness; record whether the counter changes rather than assuming detection. Do not automate third-party games.
 - Stop or close: the display clears and counts stop. Restarting requires fresh consent.
 - Check Task Manager and the network/file activity: no unexpected logging or transmission.
 - If capture fails, the app shows an error and stops instead of silently continuing.

@@ -1,5 +1,8 @@
 name: Pulse private release candidate
 on:
+  push:
+    branches: [main]
+  workflow_dispatch:
   pull_request:
     branches: [main, feat/beta-validation, feat/release-readiness, feat/hardware-validation, fix/security-review, feat/tpm-signing, feat/attestation-installer, feat/authenticode-release]
 permissions:

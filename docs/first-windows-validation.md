@@ -7,8 +7,10 @@ Status: not executed on physical hardware. The following steps are for the owner
 Use a normal Windows account, Python 3.10+ with Tcl/Tk, Git and PowerShell. From a fresh checkout of the reviewed candidate:
 
 ```powershell
-git clone -b feat/hardware-validation https://github.com/Flanxiyum001/Pulse.git Pulse-validation
+git clone https://github.com/Flanxiyum001/Pulse.git Pulse-validation
 cd Pulse-validation
+# Replace REVIEWED_COMMIT with the exact commit approved for the study.
+git checkout --detach REVIEWED_COMMIT
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[attestation]"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

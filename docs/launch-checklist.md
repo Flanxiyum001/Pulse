@@ -2,6 +2,8 @@
 
 The code for a developer preview is in place. A **public launch** (publishing the package, opening the server to other organizations, or announcing it) should wait until every gate below is met. Each gate exists because a launch that skips it would make claims Pulse can't back up yet, or would put players at risk.
 
+For study coordination, evidence requirements and audit scope, see [field study and independent audit handoff](field-study-audit-handoff.md). Passing automated CI is not a substitute for either gate.
+
 ## Gate 1: It works on real hardware
 - [ ] `pulse-desktop` and `pulse-record` pass the manual checklist in [windows-setup.md](windows-setup.md) on at least 3 different Windows PCs.
 - [ ] Mouse movement is captured in at least 2 games that lock the cursor.
@@ -18,7 +20,7 @@ The code for a developer preview is in place. A **public launch** (publishing th
 
 ## Gate 3: Security
 - [x] Asymmetric (Ed25519) device keys, so the server never holds signing secrets.
-- [ ] Device keys move into hardware (TPM) so they can't be copied off the PC.
+- [ ] TPM signing is validated on physical devices, non-exportability and remote EK/AK provenance independently verified, and trusted capture limitations documented.
 - [ ] The server runs only behind TLS, and has rate limiting on `/v1/challenges` and `/v1/verify`.
 - [ ] An independent security review of the client, server and attestation protocol is done.
 - [ ] A threat model is written down, including modified clients, hardware input devices and replay.
