@@ -121,7 +121,20 @@ class ApiTests(unittest.TestCase):
             replay = post("/v1/verify", body, service)[1]
             self.assertFalse(replay["valid"])
             self.assertIsNone(replay["assessment"])
-            self.assertEqual(post("/v1/verify", dict(body, extra="x"*17000), service)[0], 413)
+            # Reject the oversized declared body before sending it. Sending the
+            # whole body races with the server's intentional early close on Windows.
+            conn = HTTPConnection(*server.server_address, timeout=5)
+            try:
+                conn.putrequest("POST", "/v1/verify")
+                conn.putheader("Content-Type", "application/json")
+                conn.putheader("Authorization", "Bearer "+service)
+                conn.putheader("Content-Length", "17000")
+                conn.endheaders()
+                response = conn.getresponse()
+                self.assertEqual(response.status, 413)
+                self.assertEqual(json.loads(response.read()), {"error": "body_size"})
+            finally:
+                conn.close()
         finally:
             server.shutdown()
             server.server_close()
