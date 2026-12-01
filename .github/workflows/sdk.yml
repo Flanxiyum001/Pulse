@@ -1,0 +1,29 @@
+name: Pulse SDK interoperability
+on:
+  pull_request:
+    branches: [main, feat/security-deployment, feat/pilot-readiness]
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install '.[verification]'
+      - name: Generate disposable TLS fixture
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/sdk-key.pem" -out "$RUNNER_TEMP/sdk-cert.pem"
+          echo "SDK_CERT=$RUNNER_TEMP/sdk-cert.pem" >> "$GITHUB_ENV"
+          echo "SDK_KEY=$RUNNER_TEMP/sdk-key.pem" >> "$GITHUB_ENV"
+      - run: python -m unittest discover -s tests -v
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: sdk/typescript
+      - run: npm test
+        working-directory: sdk/typescript
