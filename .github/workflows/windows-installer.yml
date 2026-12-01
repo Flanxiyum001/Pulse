@@ -1,7 +1,7 @@
 name: Pulse Windows installer preview
 on:
   pull_request:
-    branches: [main, feat/tpm-signing]
+    branches: [main, feat/tpm-signing, feat/attestation-installer]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,8 @@ jobs:
           }
           if (-not (Test-Path $compiler)) { throw "Compiler not found" }
       - run: ./release/windows/build.ps1
+        shell: pwsh
+      - run: ./release/windows/test-authenticode.ps1
         shell: pwsh
       - run: ./release/windows/smoke.ps1
         shell: pwsh

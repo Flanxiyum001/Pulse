@@ -26,3 +26,5 @@ To produce a signed build, an authorized maintainer on a controlled signing mach
     ./release/windows/build.ps1 -Sign -CertificateThumbprint THUMBPRINT -TimestampUrl https://YOUR-TIMESTAMP-SERVICE -SignTool "C:\Path\To\signtool.exe"
 
 Run SignTool verify /pa /all /tw on both launchers, setup and installed uninstaller on a clean test PC. Verify expected publisher, certificate chain/revocation, trusted timestamp, installer SHA-256, install/launch/consent/stop/uninstall behavior. Do not bypass SmartScreen or install untrusted roots. No signing certificate was supplied or purchased. No signed artifact, external release or signature certification is claimed. Public distribution remains blocked pending licensing, signed-artifact verification, hardware testing, independent security review and beta evidence. See [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool).
+
+For the current required signing parameters and separate candidate output, use [Authenticode signing](authenticode-signing.md) instead of the earlier command example.
