@@ -71,11 +71,12 @@ def strict_json(raw):
 
 
 class Store:
-    def __init__(self, path, *, ttl=30, limit=4096, clock=time.time):
+    def __init__(self, path, *, ttl=30, limit=4096, clock=time.time, authority=None):
         require(type(ttl) is int and 1 <= ttl <= 120)
         require(type(limit) is int and limit > 0)
         require(str(path) != ":memory:")
         self.path, self.ttl, self.limit, self.clock = str(path), ttl, limit, clock
+        self.authority = authority
         with self.transaction() as db:
             db.execute("CREATE TABLE IF NOT EXISTS keys (id TEXT PRIMARY KEY, public BLOB NOT NULL, active INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, key_id TEXT NOT NULL REFERENCES keys(id), active INTEGER NOT NULL)")
@@ -190,7 +191,7 @@ class Store:
             return {"version": VERSION, "session_id": session, "key_id": kid, "nonce": nonce,
                     "issued_at": now, "expires_at": now+self.ttl}
 
-    def verify(self, session, kid, envelope, scorer=None, threshold=0.5, *, credential=None):
+    def verify(self, session, kid, envelope, scorer=None, threshold=0.5, *, credential=None, assertion=None):
         """Check and consume the challenge, then score the signed window.
 
         Returns {"valid", "reason", "assessment"}. Registered tournament
@@ -216,6 +217,12 @@ class Store:
                 return _invalid("unknown_expired_or_used_nonce")
             if row != (session, kid, c["issued_at"], c["expires_at"]):
                 return _invalid("challenge_mismatch")
+            if self.authority is not None:
+                from cryptography.hazmat.primitives.asymmetric import ec
+                if not isinstance(key, ec.EllipticCurvePublicKey) or not self.authority.verify(assertion,c,now):
+                    return _invalid("device_attestation_required")
+            elif assertion is not None:
+                return _invalid("authority_not_configured")
             try:
                 verify_signature(key, bytes.fromhex(signature), message)
             except InvalidSignature:
@@ -231,6 +238,8 @@ class Store:
                 return _invalid("unknown_expired_or_used_nonce")
             if credential is not None:
                 self._check_participant(db, session, credential)
+            if self.authority is not None and not self.authority.verify(assertion,c,self.now()):
+                return _invalid("device_attestation_required")
             db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
             # Record minimal evidence only for explicitly registered players.
             # The receipt and nonce consumption commit together.
@@ -272,12 +281,14 @@ ADMIN = {
 SERVICE = {
     "/v1/challenges": ("session_id", "key_id"),
     "/v1/verify": ("session_id", "key_id", "envelope"),
+    "/v1/attested-verify": ("session_id", "key_id", "envelope", "assertion"),
 }
 
 
 PARTICIPANT = {
     "/v1/participant/challenges": ("session_id", "key_id"),
     "/v1/participant/verify": ("session_id", "key_id", "envelope"),
+    "/v1/participant/attested-verify": ("session_id", "key_id", "envelope", "assertion"),
 }
 
 
@@ -290,7 +301,7 @@ def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
         if path.endswith("/challenges"):
             return 201, store.issue(data["session_id"], data["key_id"], credential=credential)
         return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
-                                 scorer, threshold, credential=credential)
+                                 scorer, threshold, credential=credential, assertion=data.get("assertion"))
     if path in ("/v1/keys", "/v1/keys/p256"):
         return 201, {"key_id": store.enroll(data["public_key"], p256=path.endswith("/p256"))}
     if path == "/v1/keys/revoke":
@@ -302,9 +313,9 @@ def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
         store.close(data["session_id"])
     elif path == "/v1/challenges":
         return 201, store.issue(data["session_id"], data["key_id"])
-    elif path == "/v1/verify":
+    elif path in ("/v1/verify", "/v1/attested-verify"):
         return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
-                                 scorer, threshold)
+                                 scorer, threshold, assertion=data.get("assertion"))
     return 200, {"ok": True}
 
 
@@ -377,7 +388,15 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--model", help="model.json from `pulse.model train`")
     parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--authority-public-key", help="Pinned Ed25519 authority public key (hex)")
+    parser.add_argument("--authority-audience", help="Unique deployment audience")
     args = parser.parse_args()
+    if bool(args.authority_public_key) != bool(args.authority_audience):
+        parser.error("Both authority options are required")
+    authority = None
+    if args.authority_public_key:
+        from pulse.remote_attestation import AttestationAuthority
+        authority = AttestationAuthority(args.authority_public_key,args.authority_audience)
     scorer = None
     if args.model:
         from pulse.model import HybridScorer, load
@@ -386,7 +405,7 @@ def main():
     service = os.environ.get("PULSE_SERVICE_TOKEN")
     if not token(admin) or not token(service) or admin == service:
         parser.error("Set distinct random PULSE_ADMIN_TOKEN and PULSE_SERVICE_TOKEN")
-    with make_server(Store(args.db), admin, service, args.port,
+    with make_server(Store(args.db,authority=authority), admin, service, args.port,
                      scorer=scorer, threshold=args.threshold) as server:
         print(f"Pulse {__version__} verification API listening on "
               f"{server.server_address} (model {'loaded' if scorer else 'not loaded'})")

@@ -218,7 +218,7 @@ class ParticipantClient:
         self.api = PulseAPI(origin, credential, ca_file=ca_file)
         self.session_id, self.device = session_id, device
 
-    def submit(self, window, *, consent=False):
+    def submit(self, window, *, consent=False, authority_callback=None):
         from pulse.session_attestation import _check_challenge
         if consent is not True:
             raise PulseError("Explicit consent required")
@@ -231,7 +231,12 @@ class ParticipantClient:
             envelope = self.device.sign(challenge,window)
         except (ValueError,TypeError,KeyError):
             raise PulseError("Invalid challenge or evidence") from None
-        result = self.api._post("/v1/participant/verify",dict(ctx,envelope=envelope))
+        body = dict(ctx,envelope=envelope)
+        path = "/v1/participant/verify"
+        if authority_callback is not None:
+            body["assertion"] = authority_callback(challenge.copy())
+            path = "/v1/participant/attested-verify"
+        result = self.api._post(path,body)
         if (set(result) != {"valid","reason","assessment"} or type(result["valid"]) is not bool
                 or not isinstance(result["reason"],str) or result["valid"] != (result["reason"] == "ok")
                 or (result["valid"] and not isinstance(result["assessment"],dict))
