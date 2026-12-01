@@ -294,6 +294,11 @@ PARTICIPANT = {
 
 def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
     fields(data, (ADMIN | SERVICE | PARTICIPANT)[path])
+    if path.endswith("/attested-verify"):
+        if store.authority is None:
+            return 200, _invalid("authority_not_configured")
+        if data["assertion"] is None:
+            return 200, _invalid("device_attestation_required")
     if path == "/v1/participant/token":
         return 201, store.mint_participant(data["session_id"], data["key_id"])
     if path in PARTICIPANT:

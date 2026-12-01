@@ -76,6 +76,12 @@ class RemoteTests(unittest.TestCase):
         data={"session_id":"session","key_id":self.kid,"envelope":self.e,"assertion":self.assertion()}
         self.assertTrue(dispatch(self.store,"/v1/participant/attested-verify",data,credential=self.token)[1]["valid"])
 
+    def test_attested_route_cannot_downgrade(self):
+        data={"session_id":"session","key_id":self.kid,"envelope":self.e,"assertion":None}
+        self.assertFalse(dispatch(self.store,"/v1/participant/attested-verify",data,credential=self.token)[1]["valid"])
+        self.store.authority=None
+        self.assertEqual(dispatch(self.store,"/v1/participant/attested-verify",data,credential=self.token)[1]["reason"],"authority_not_configured")
+
     def test_ed25519_not_hardware(self):
         key=ed25519.Ed25519PrivateKey.generate()
         kid=self.store.enroll(public_bytes(key.public_key()).hex())
