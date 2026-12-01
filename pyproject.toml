@@ -29,6 +29,7 @@ pulse-beta = "pulse.beta_validation:main"
 pulse-server = "pulse.verification_api:main"
 pulse-pilot = "pulse.pilot:main"
 pulse-dashboard = "pulse.dashboard:main"
+pulse-tpm-authority = "pulse.authority_service:main"
 
 [tool.setuptools]
 packages = ["pulse"]

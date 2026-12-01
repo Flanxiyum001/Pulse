@@ -28,3 +28,5 @@ To produce a signed build, an authorized maintainer on a controlled signing mach
 Run SignTool verify /pa /all /tw on both launchers, setup and installed uninstaller on a clean test PC. Verify expected publisher, certificate chain/revocation, trusted timestamp, installer SHA-256, install/launch/consent/stop/uninstall behavior. Do not bypass SmartScreen or install untrusted roots. No signing certificate was supplied or purchased. No signed artifact, external release or signature certification is claimed. Public distribution remains blocked pending licensing, signed-artifact verification, hardware testing, independent security review and beta evidence. See [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool).
 
 For the current required signing parameters and separate candidate output, use [Authenticode signing](authenticode-signing.md) instead of the earlier command example.
+
+A narrower independently pinned AK TPM2_Certify issuer is now available in [TPM authority integration](tpm-authority.md). It does not implement initial EK/AK trust bootstrap or Windows evidence collection.

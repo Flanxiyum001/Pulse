@@ -1,7 +1,7 @@
 name: Pulse Windows installer preview
 on:
   pull_request:
-    branches: [main, feat/tpm-signing, feat/attestation-installer]
+    branches: [main, feat/tpm-signing, feat/attestation-installer, feat/authenticode-release]
 permissions:
   contents: read
 jobs:

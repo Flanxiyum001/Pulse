@@ -153,6 +153,10 @@ Optional P-256 signing through Windows Platform Crypto Provider, with no softwar
 
 The external attestation-authority relying party and Windows installer build/signing pipeline are available for review. No real authority or signing certificate is configured; see [setup and remaining gates](docs/attestation-installer.md).
 
+### TPM authority integration preview
+
+A narrow TPM2_Certify authority validates challenge-bound proofs from independently enrolled P-256 attestation keys and issues Pulse-compatible assertions. Real AK enrollment, Windows proof collection and physical testing remain required. See [authority setup](docs/tpm-authority.md).
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
