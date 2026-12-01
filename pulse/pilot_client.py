@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pulse.session_attestation import behavioral_claim, key_id, public_bytes, sign, _session
 from pulse.verification_api import token
+from pulse.client import Client, SDKError
 
 UNSCORED = hashlib.sha256(b"Pulse/pilot/no-model/v1").hexdigest()
 
@@ -54,27 +55,30 @@ def provision(port, session, public_key, admin, *, rotate=False):
     return request_local(port, admin, "/v1/pilot/credentials", ctx)
 
 
-class PilotClient:
-    def __init__(self, port, session, key, credential):
-        if type(port) is not int or not 1 <= port <= 65535 or not _session(session) or not token(credential):
-            raise ValueError("Invalid local pilot configuration")
-        self.port, self.session, self.key, self.credential = port, session, key, credential
-        self.kid = key_id(key.public_key())
+class PilotClient(Client):
+    """Compatibility adapter for the pilot CLI; transport lives in Client."""
+
+    def __init__(self, port, session, key, credential, *, origin=None, ca_file=None):
+        super().__init__(origin or f"http://127.0.0.1:{port}", session, key, credential,
+                         allow_loopback_http=origin is None, ca_file=ca_file)
+        self.port, self.session, self.kid = port, session, self.key_id
 
     def post(self, path, body):
-        return request_local(self.port, self.credential, path, body)
+        return super()._post(path, body)
+
+    def _post(self, path, body):
+        return self.post(path, body)
 
     def submit(self, window, *, consent=False, scorer=None, threshold=0.5):
         if consent is not True:
             raise PilotError("Explicit consent required before sending")
         claim = ({"label":"uncertain", "score_bps":None, "policy_sha256":UNSCORED}
                  if scorer is None else behavioral_claim(scorer, window, threshold=threshold))
-        ctx = {"session_id":self.session, "key_id":self.kid}
-        c = self.post("/v1/pilot/challenges", ctx)
-        if c.get("session_id") != self.session:
-            raise PilotError("Unexpected challenge session")
-        result = self.post("/v1/pilot/verify", dict(ctx, envelope=sign(self.key, c, claim)))
-        if result.get("valid") is not True:
+        try:
+            result = self.submit_claim(claim, consent=True)
+        except SDKError as exc:
+            raise PilotError("Verification unavailable") from exc
+        if result["valid"] is not True:
             raise PilotError("Signed claim not accepted")
         return result
 
@@ -125,6 +129,8 @@ def main():
     run.add_argument("--key", required=True)
     run.add_argument("--session", required=True)
     run.add_argument("--port", type=int, default=8080)
+    run.add_argument("--origin", help="Explicit HTTPS verification origin (default: local HTTP)")
+    run.add_argument("--ca-file", help="Trusted private CA/certificate for staging HTTPS")
     run.add_argument("--model")
     run.add_argument("--threshold", type=float, default=0.5)
     run.add_argument("--windows", type=int, default=12)
@@ -147,14 +153,15 @@ def main():
         if not 0 <= args.threshold <= 1 or not 1 <= args.windows <= 120:
             raise ValueError("Threshold or window count out of range")
         print("Pulse will observe desktop-wide mouse and key timing in five-second windows.")
-        print("Only signed label, score and policy digest go to the local service; the organizer stores latest label/time.")
+        print("Only signed label, score and policy digest go to the configured service; the organizer stores latest label/time.")
+        print("Verification destination:", args.origin or f"http://127.0.0.1:{args.port}")
         print("No typed text or raw input is sent. Stop before sensitive activity. Ctrl+C stops capture.")
         if input("Type CONSENT to start: ") != "CONSENT":
             print("Not started.")
             return
         credential = getpass.getpass("Session-scoped pilot token: ")
         key = read_key(args.key, getpass.getpass("Key passphrase: "))
-        client = PilotClient(args.port, args.session, key, credential)
+        client = PilotClient(args.port, args.session, key, credential, origin=args.origin, ca_file=args.ca_file)
         scorer = None
         if args.model:
             from pulse.model import HybridScorer, load

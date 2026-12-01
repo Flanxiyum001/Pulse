@@ -16,6 +16,9 @@ classifiers = [
     "Private :: Do Not Upload",
 ]
 
+[project.optional-dependencies]
+verification = ["cryptography>=46.0.4,<47"]
+
 [project.scripts]
 pulse-desktop = "pulse.desktop:main"
 pulse-record = "pulse.recorder:main"
@@ -23,6 +26,9 @@ pulse-dataset = "pulse.dataset:main"
 pulse-model = "pulse.model:main"
 pulse-evaluate = "pulse.evaluate:main"
 pulse-server = "pulse.server:main"
+pulse-pilot = "pulse.pilot_client:main"
+pulse-verification-api = "pulse.verification_api:main"
+pulse-dashboard = "pulse.dashboard:main"
 
 [tool.setuptools]
 packages = ["pulse"]

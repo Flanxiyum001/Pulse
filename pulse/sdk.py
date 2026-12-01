@@ -1,4 +1,6 @@
-"""Pulse client SDK (developer preview).
+"""Legacy HMAC client SDK (developer preview; retained for compatibility).
+
+New integrations should use pulse.client.Client with the Ed25519 API.
 
 Typical use inside a Windows app or game client:
 

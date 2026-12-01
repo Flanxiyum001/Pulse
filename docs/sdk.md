@@ -1,4 +1,6 @@
-# Pulse SDK and verification server (developer preview 0.3.0a1)
+# Legacy HMAC SDK and verification server (developer preview)
+
+> New integrations: use the [Ed25519 Python and TypeScript SDKs](developer-sdk.md). This separate legacy path is not the hardened gateway and must not be deployed publicly.
 
 > **Preview status:** Pulse has not been validated on real players. Its scores are experimental evidence for human review. They are not proof that someone is human, and they must not trigger automatic bans, account locks or payouts. APIs may change before 1.0.
 

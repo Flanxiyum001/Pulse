@@ -16,3 +16,6 @@ dist/
 /deploy/secrets/
 /deploy/tls/
 *.pem
+
+/sdk/typescript/node_modules/
+/sdk/typescript/dist/
