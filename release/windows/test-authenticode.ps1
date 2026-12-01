@@ -25,3 +25,5 @@ try {
     Expect-Rejected { Assert-FileSha256 $temp $hash }
 } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
 Write-Host "Unsigned and tampered artifact rejection checks passed."
+# Expected SignTool rejection leaves LASTEXITCODE nonzero; assertions have passed.
+exit 0
