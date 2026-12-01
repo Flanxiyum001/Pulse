@@ -149,6 +149,10 @@ See [findings and external assessor scope](docs/security-review.md). This is an 
 
 Optional P-256 signing through Windows Platform Crypto Provider, with no software fallback and compatibility with existing Ed25519 verification. Hardware validation and remote TPM provenance are pending. See [TPM setup and limits](docs/tpm-signing.md).
 
+### Remote attestation and Windows distribution preview
+
+The external attestation-authority relying party and Windows installer build/signing pipeline are available for review. No real authority or signing certificate is configured; see [setup and remaining gates](docs/attestation-installer.md).
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
