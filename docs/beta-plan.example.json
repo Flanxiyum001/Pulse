@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "mode": "synthetic",
+  "groups": {
+    "train": {
+      "participants": [
+        "P01"
+      ],
+      "devices": [
+        "D01",
+        "SIM01"
+      ],
+      "families": [
+        "macro"
+      ]
+    },
+    "calibration": {
+      "participants": [
+        "P02"
+      ],
+      "devices": [
+        "D02",
+        "SIM02"
+      ],
+      "families": [
+        "jitter"
+      ]
+    },
+    "test": {
+      "participants": [
+        "P03"
+      ],
+      "devices": [
+        "D03",
+        "SIM03",
+        "SIM04"
+      ],
+      "families": [
+        "smooth",
+        "minjerk"
+      ]
+    }
+  },
+  "limits": {
+    "max_far": 0.05,
+    "max_frr": 0.02,
+    "min_coverage": 0.8,
+    "max_worst_participant_frr": 0.1
+  }
+}
