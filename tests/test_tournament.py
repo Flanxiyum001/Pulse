@@ -17,6 +17,25 @@ from pulse.session_attestation import public_bytes, sign
 from pulse.verification_api import Rejected, Store
 
 
+WINDOW = {"window_s": 5.0, "motion": {"event_count": 40}, "keys": {"keystroke_count": 2},
+          "injected_count": 0}
+SCORES = {"human_like": 0.9, "needs_review": 0.25, "uncertain": None}
+
+
+class StubScorer:
+    """Stands in for HybridScorer; the server, not the client, picks the label."""
+    limit = 8.0
+    score = None
+
+    class model:
+        @staticmethod
+        def to_dict():
+            return {"version": 3}
+
+    def __call__(self, window):
+        return self.score
+
+
 class TournamentTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -27,18 +46,20 @@ class TournamentTests(unittest.TestCase):
         self.kid = self.store.enroll(public_bytes(self.key.public_key()).hex())
         self.store.authorize("session", self.kid)
         tournament.create(self.store, "cup")
+        self.scorer = StubScorer()
 
     def register(self):
         tournament.register(self.store, "cup", "player", "session", consent=True)
 
     def receipt(self, label="needs_review"):
+        """Sign a window; the stub scorer makes the *server* assign ``label``."""
+        self.scorer.score = SCORES[label]
         challenge = self.store.issue("session", self.kid)
-        claim = {"label": label, "score_bps": None if label == "uncertain" else 2500,
-                 "policy_sha256": "a"*64}
-        return sign(self.key, challenge, claim)
+        return sign(self.key, challenge, WINDOW)
 
-    def verify(self, envelope):
-        return self.store.verify("session", self.kid, envelope)["valid"]
+    def verify(self, envelope, scorer="default"):
+        scorer = self.scorer if scorer == "default" else scorer
+        return self.store.verify("session", self.kid, envelope, scorer)["valid"]
 
     def row(self):
         return tournament.roster(self.store, "cup")[0]
@@ -63,7 +84,7 @@ class TournamentTests(unittest.TestCase):
         self.assertEqual(self.row()["status"], "awaiting")
         e = self.receipt()
         tampered = copy.deepcopy(e)
-        tampered["claim"]["policy_sha256"] = "b"*64
+        tampered["window"]["injected_count"] = 3
         self.assertFalse(self.verify(tampered))
         self.assertEqual(self.row()["status"], "awaiting")
         self.assertTrue(self.verify(e))
@@ -73,6 +94,15 @@ class TournamentTests(unittest.TestCase):
         self.assertFalse(self.verify(e))
         self.assertEqual(self.row()["accepted_at"], 1000)
         self.assertEqual(self.row()["receipt_seq"], 1)
+
+    def test_label_comes_from_server_scoring(self):
+        self.register()
+        self.assertTrue(self.verify(self.receipt("human_like")))
+        self.assertEqual(self.row()["label"], "human_like")
+        self.assertTrue(self.verify(self.receipt("needs_review")))
+        self.assertEqual(self.row()["label"], "needs_review")
+        self.assertTrue(self.verify(self.receipt(), scorer=None))  # no model loaded
+        self.assertEqual(self.row()["label"], "uncertain")
 
     def test_no_retroactive_or_unregistered_receipts(self):
         self.assertTrue(self.verify(self.receipt()))

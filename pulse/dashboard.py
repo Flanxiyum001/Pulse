@@ -47,7 +47,7 @@ def render(store, selected, csrf):
         register = form("/register", csrf, selected_html +
                         '<label>Player alias <input name="player" maxlength="128" required></label>'
                         '<label>Authorized session ID <input name="session" maxlength="128" required></label>'
-                        '<label><input type="checkbox" name="consent" value="yes" required> Participant consent obtained for storing latest signed status</label>',
+                        '<label><input type="checkbox" name="consent" value="yes" required> Participant consent obtained for storing latest assessment status</label>',
                         "Register player")
         items = []
         for row in rows:
@@ -65,7 +65,7 @@ def render(store, selected, csrf):
         metrics = " · ".join(f'{text(k)}: {text(counts[k])}' for k in ("total", "recent", "stale", "awaiting", "closed", "pending_review"))
         content = (f'<h2>{text(selected)}</h2><p>{metrics}</p>{register}'
                    '<div class="scroll"><table><thead><tr><th>Player alias</th><th>Session evidence</th>'
-                   '<th>Latest signed claim</th><th>Accepted (Unix UTC)</th><th>Manual review</th><th>Consent withdrawal</th>'
+                   '<th>Latest server assessment</th><th>Accepted (Unix UTC)</th><th>Manual review</th><th>Consent withdrawal</th>'
                    '</tr></thead><tbody>' + "".join(items) + '</tbody></table></div>')
     return ('<!doctype html><html lang="en"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -76,7 +76,7 @@ def render(store, selected, csrf):
             'label{display:flex;gap:.4rem;align-items:center} .scroll{overflow:auto} table{border-collapse:collapse;width:100%}'
             'th,td{padding:.6rem;text-align:left;border-bottom:1px solid #42545a} td form{margin:0} .note{color:#c2d3ce}'
             '</style><main><h1>PULSE / Tournament Console</h1>'
-            '<p class="note">Experimental signed-claim evidence, not proof of human presence or cheating. '
+            '<p class="note">Experimental server assessments of signed input evidence, not proof of human presence or cheating. '
             'Recent means accepted in the last 60 seconds; refresh to update. Acknowledgement is not a clearance or ban.</p>'
             '<p><a href="/">Overview / refresh</a></p><h2>Tournaments</h2><nav>' + links + '</nav>' +
             create + content + '</main></html>')

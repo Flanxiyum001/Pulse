@@ -43,6 +43,6 @@ The model scores each window by how far its features are from typical human valu
 - On simulated players, human-shaped bots are still accepted about 39% of the time, and catching them costs rejected humans. Simulated results are not real-world performance.
 - Real mice report at very regular rates, so the regularity rule may flag real players. Check this on real recordings first.
 - Trackpads, controllers, accessibility tools and unusual play styles may be scored as atypical. Test across hardware and accessibility conditions before any pilot.
-- A compromised client can send anything. Signed attestations (`pulse.attestation`) show which device sent a window and that it is recent, not that the sensor data is genuine.
+- A compromised client can send anything. Signed attestations (`pulse.session_attestation`) show which device sent a window and that it is recent, not that the sensor data is genuine.
 
 Before any pilot: gather consented data across many people and devices, freeze thresholds on a validation split, test on untouched participants and new script families, and review privacy and misuse risks.

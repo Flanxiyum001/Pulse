@@ -9,7 +9,10 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pulse.session_attestation import public_bytes, sign
-from pulse.verification_api import Store, Rejected, strict_json, make_server
+from pulse.verification_api import Store, Rejected, assess, strict_json, make_server
+
+WINDOW = {"window_s": 5.0, "motion": {"event_count": 40}, "keys": {"keystroke_count": 2},
+          "injected_count": 0}
 
 
 class ApiTests(unittest.TestCase):
@@ -25,7 +28,7 @@ class ApiTests(unittest.TestCase):
 
     def envelope(self, challenge=None):
         c = challenge or self.store.issue("session", self.kid)
-        return sign(self.key, c, {"label": "uncertain", "score_bps": None, "policy_sha256": "a"*64})
+        return sign(self.key, c, WINDOW)
 
     def verify(self, e, store=None):
         return (store or self.store).verify("session", self.kid, e)["valid"]
@@ -45,7 +48,7 @@ class ApiTests(unittest.TestCase):
     def test_tamper(self):
         e = self.envelope()
         bad = copy.deepcopy(e)
-        bad["claim"]["policy_sha256"] = "b"*64
+        bad["window"]["motion"]["event_count"] = 41
         self.assertFalse(self.verify(bad))
         self.assertTrue(self.verify(e))
 
@@ -112,13 +115,48 @@ class ApiTests(unittest.TestCase):
             status, c = post("/v1/challenges", ctx, service)
             self.assertEqual(status, 201)
             body = dict(ctx, envelope=self.envelope(c))
-            self.assertTrue(post("/v1/verify", body, service)[1]["valid"])
-            self.assertFalse(post("/v1/verify", body, service)[1]["valid"])
-            self.assertEqual(post("/v1/verify", dict(body, extra="x"*9000), service)[0], 413)
+            ok = post("/v1/verify", body, service)[1]
+            self.assertTrue(ok["valid"])
+            self.assertEqual(ok["assessment"]["result"], "not_scored")
+            replay = post("/v1/verify", body, service)[1]
+            self.assertFalse(replay["valid"])
+            self.assertIsNone(replay["assessment"])
+            self.assertEqual(post("/v1/verify", dict(body, extra="x"*17000), service)[0], 413)
         finally:
             server.shutdown()
             server.server_close()
             worker.join(timeout=5)
+
+
+    def test_challenge_is_version_2(self):
+        self.assertEqual(self.store.issue("session", self.kid)["version"], 2)
+
+
+class AssessTests(unittest.TestCase):
+    class Scorer:
+        limit = 8.0
+
+        class model:
+            @staticmethod
+            def to_dict():
+                return {"version": 3}
+
+        def __init__(self, score):
+            self.score = score
+
+        def __call__(self, window):
+            if self.score == "error":
+                raise ValueError("bad")
+            return self.score
+
+    def test_results(self):
+        self.assertEqual(assess(WINDOW)["result"], "not_scored")
+        self.assertEqual(assess(WINDOW, self.Scorer(0.9))["result"], "consistent_with_live_input")
+        low = assess(WINDOW, self.Scorer(0.2))
+        self.assertEqual((low["result"], low["score_bps"]), ("needs_review", 2000))
+        self.assertEqual(assess(WINDOW, self.Scorer(None))["result"], "insufficient_input")
+        self.assertEqual(assess(WINDOW, self.Scorer("error"))["result"], "invalid_window")
+        self.assertRegex(assess(WINDOW, self.Scorer(0.9))["policy_sha256"], "^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

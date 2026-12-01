@@ -12,7 +12,7 @@ from pulse.verification_api import Store, Rejected
 def payload(counts):
     content = (
         f"Pulse tournament summary — {counts['tournament_id']}\n"
-        f"Registered: {counts['total']} | Recent signed claim: {counts['recent']} | "
+        f"Registered: {counts['total']} | Recent assessment: {counts['recent']} | "
         f"Stale: {counts['stale']} | Awaiting: {counts['awaiting']} | Closed: {counts['closed']}\n"
         "Experimental cryptographic evidence only; not proof of humanity or cheating."
     )
