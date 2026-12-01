@@ -1,11 +1,14 @@
 import copy
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import Mock
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pulse.recorder import WindowAggregator, RawInputSession
 from pulse.session_attestation import Verifier, public_bytes, sign
-from pulse.verification_api import assess
-from tests.test_verification_api import AssessTests, WINDOW
+from pulse.verification_api import assess, Store
+from tests import test_verification_api as fixtures
+WINDOW = fixtures.WINDOW
 
 
 class SecurityRegression(unittest.TestCase):
@@ -65,10 +68,29 @@ class SecurityRegression(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             session.start()
 
+    def test_expiry_during_scoring_does_not_create_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clock=Mock(return_value=1000)
+            store=Store(Path(tmp)/"state.db",clock=clock)
+            kid=store.enroll(public_bytes(self.key.public_key()))
+            store.authorize("review",kid)
+            challenge=store.issue("review",kid)
+            envelope=sign(self.key,challenge,WINDOW)
+            from pulse import tournament
+            tournament.create(store,"cup")
+            tournament.register(store,"cup","p01","review",consent=True)
+            class SlowScorer(fixtures.AssessTests.Scorer):
+                def __call__(self,window):
+                    clock.return_value=1030
+                    return 0.9
+            result=store.verify("review",kid,envelope,SlowScorer(.9))
+            self.assertFalse(result["valid"])
+            self.assertEqual(tournament.roster(store,"cup")[0]["status"],"awaiting")
+
     def test_nonfinite_or_invalid_scores_abstain(self):
         for score in (float("nan"),float("inf"),-1,2,True,"wrong"):
             with self.subTest(score=score):
-                result=assess(WINDOW,AssessTests.Scorer(score))
+                result=assess(WINDOW,fixtures.AssessTests.Scorer(score))
                 self.assertEqual(result["result"],"invalid_window")
                 self.assertIsNone(result["score_bps"])
 

@@ -85,6 +85,8 @@ class WindowAggregator:
         """``key_id`` is any hashable key identity; it never leaves this object."""
         t = self._clock()
         with self._lock:
+            if not self._enabled:
+                return
             if injected:
                 self._injected += 1
                 return
