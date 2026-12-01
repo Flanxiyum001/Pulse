@@ -1,2 +1,2 @@
-"""Pulse: experimental evidence of live physical input (developer preview)."""
-__version__ = "0.3.0a1"
+"""Pulse private developer preview; not validated for production."""
+__version__ = "0.9.0a1"

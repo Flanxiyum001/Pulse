@@ -135,6 +135,10 @@ An authenticated local organizer console manages consented player/session regist
 
 The offline preregistered evaluator freezes the hybrid model and calibration thresholds before independent participant/device/family holdout testing. It reports coverage, error rates and group-level uncertainty; no field data or validated detection results are supplied. See [beta protocol](docs/beta-validation.md) and the [launch checklist](docs/launch-checklist.md).
 
+### Release readiness (private preview)
+
+The v2 participant flow and packaging checks are consolidated with the beta toolkit. See [release candidate setup and blockers](docs/release-readiness.md). No public release is authorized.
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
