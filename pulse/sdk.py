@@ -184,6 +184,10 @@ class PulseAPI:
     def enroll_key(self, public_key_hex):
         return self._post("/v1/keys", {"public_key": public_key_hex})["key_id"]
 
+    def enroll_p256(self, public_key_hex):
+        """Enroll a P-256 key; this does not establish hardware provenance."""
+        return self._post("/v1/keys/p256", {"public_key": public_key_hex})["key_id"]
+
     def revoke_key(self, key_id):
         self._post("/v1/keys/revoke", {"key_id": key_id})
 

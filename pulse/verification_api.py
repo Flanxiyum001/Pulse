@@ -25,7 +25,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pulse import __version__
 from pulse.session_attestation import (VERSION, _hex, _message, _session,
-                                       key_id, policy_digest)
+                                       key_id, policy_digest, parse_public, verify_signature)
 
 MAX_BODY = 16384
 
@@ -114,10 +114,13 @@ class Store:
         require(0 <= value <= 2**53-121, 503, "clock_unavailable")
         return value
 
-    def enroll(self, raw_hex):
-        require(_hex(raw_hex, 64))
+    def enroll(self, raw_hex, *, p256=False):
+        require(_hex(raw_hex, 130 if p256 else 64))
         raw = bytes.fromhex(raw_hex)
-        kid = key_id(Ed25519PublicKey.from_public_bytes(raw))
+        try:
+            kid = key_id(parse_public(raw))
+        except ValueError:
+            raise Rejected(400, "invalid_public_key") from None
         with self.transaction() as db:
             row = db.execute("SELECT active FROM keys WHERE id=?", (kid,)).fetchone()
             require(row is None or row[0] == 1, 409, "key_revoked")
@@ -151,7 +154,7 @@ class Store:
         require(_session(session) and _hex(kid, 64))
         row = db.execute("SELECT k.public FROM sessions s JOIN keys k ON k.id=s.key_id WHERE s.id=? AND k.id=? AND s.active=1 AND k.active=1", (session, kid)).fetchone()
         require(row is not None, 403, "session_not_authorized")
-        return Ed25519PublicKey.from_public_bytes(row[0])
+        return parse_public(row[0])
 
     def mint_participant(self, session, kid):
         with self.transaction() as db:
@@ -214,7 +217,7 @@ class Store:
             if row != (session, kid, c["issued_at"], c["expires_at"]):
                 return _invalid("challenge_mismatch")
             try:
-                key.verify(bytes.fromhex(signature), message)
+                verify_signature(key, bytes.fromhex(signature), message)
             except InvalidSignature:
                 return _invalid("bad_signature")
             accepted_at = self.now()
@@ -260,6 +263,7 @@ def assess(window, scorer=None, threshold=0.5):
 
 ADMIN = {
     "/v1/keys": ("public_key",),
+    "/v1/keys/p256": ("public_key",),
     "/v1/keys/revoke": ("key_id",),
     "/v1/sessions": ("session_id", "key_id"),
     "/v1/sessions/close": ("session_id",),
@@ -287,8 +291,8 @@ def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
             return 201, store.issue(data["session_id"], data["key_id"], credential=credential)
         return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
                                  scorer, threshold, credential=credential)
-    if path == "/v1/keys":
-        return 201, {"key_id": store.enroll(data["public_key"])}
+    if path in ("/v1/keys", "/v1/keys/p256"):
+        return 201, {"key_id": store.enroll(data["public_key"], p256=path.endswith("/p256"))}
     if path == "/v1/keys/revoke":
         store.revoke(data["key_id"])
     elif path == "/v1/sessions":

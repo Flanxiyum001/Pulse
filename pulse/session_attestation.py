@@ -16,7 +16,8 @@ import time
 from threading import Lock
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import serialization, hashes
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey,
 )
@@ -39,11 +40,35 @@ def _session(value):
 
 
 def public_bytes(key):
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        if not isinstance(key.curve, ec.SECP256R1):
+            raise ValueError("Expected P-256")
+        return key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
     return key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
 def key_id(key):
-    return hashlib.sha256(public_bytes(key)).hexdigest()
+    raw = public_bytes(key)
+    # Preserve existing Ed25519 identifiers; domain-separate P-256.
+    return hashlib.sha256(b"Pulse/key/p256/v1\x00" + raw if len(raw) == 65 else raw).hexdigest()
+
+
+def parse_public(raw):
+    if len(raw) == 32:
+        return Ed25519PublicKey.from_public_bytes(raw)
+    if len(raw) == 65 and raw[0] == 4:
+        return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+    raise ValueError("Unsupported public key encoding")
+
+
+def verify_signature(key, signature, message):
+    if len(signature) != 64:
+        raise InvalidSignature()
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        r, s = int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big")
+        key.verify(utils.encode_dss_signature(r, s), message, ec.ECDSA(hashes.SHA256()))
+    else:
+        key.verify(signature, message)
 
 
 def policy_digest(scorer, threshold):
@@ -163,7 +188,7 @@ class Verifier:
 
     def enroll(self, raw_public_key):
         """Trusted operator action only; callers must authenticate enrollment."""
-        key = Ed25519PublicKey.from_public_bytes(raw_public_key)
+        key = parse_public(raw_public_key)
         kid = key_id(key)
         with self._lock:
             self._keys[kid] = key
@@ -220,7 +245,7 @@ class Verifier:
                 if pending[0] != challenge:
                     return False, "challenge_mismatch"
                 try:
-                    key.verify(bytes.fromhex(signature), message)
+                    verify_signature(key, bytes.fromhex(signature), message)
                 except InvalidSignature:
                     return False, "bad_signature"
                 if pending[1] <= self._monotonic():
