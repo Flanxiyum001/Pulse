@@ -1,0 +1,7 @@
+*
+!pulse/
+!pulse/*.py
+!requirements-attestation.txt
+!requirements-deployment.txt
+!deploy/
+!deploy/Dockerfile

@@ -11,3 +11,11 @@ model.json
 build/
 dist/
 *.egg-info/
+
+# Deployment secrets and local TLS material
+/deploy/secrets/
+/deploy/tls/
+*.pem
+
+/sdk/typescript/node_modules/
+/sdk/typescript/dist/

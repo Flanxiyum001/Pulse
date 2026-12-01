@@ -17,8 +17,8 @@ The code for a developer preview is in place. A **public launch** (publishing th
 - [ ] Human-like (minimum-jerk) bots and replayed real input are tested, with results reported honestly.
 
 ## Gate 3: Security
-- [ ] Device keys move to hardware-backed asymmetric keys (TPM), so the server never holds signing secrets. The current HMAC scheme is preview-only.
-- [ ] The server runs only behind TLS, and has rate limiting on `/v1/nonce` and `/v1/verify`.
+- [ ] Device keys move to hardware-backed asymmetric keys (TPM), so the server never holds signing secrets. The legacy HMAC scheme is preview-only; the Ed25519 path uses software keys until hardware custody is implemented.
+- [ ] The public-facing Ed25519 service runs behind TLS with tested per-IP and per-account limits. The [v0.7 staging template](deployment-staging.md) supplies local TLS and per-IP limits only.
 - [ ] An independent security review of the client, server and attestation protocol is done.
 - [ ] A threat model is written down, including modified clients, hardware input devices and replay.
 

@@ -62,7 +62,8 @@ Pre-alpha. No production verification, validated real-world classifier, security
 
 - [Windows setup and manual verification](docs/windows-setup.md): desktop app and recorder.
 - [Model, dataset and evaluation](docs/behavioral-intelligence.md): recording, training and limitations.
-- [SDK and verification server](docs/sdk.md): developer preview for integrating Pulse into apps.
+- [Ed25519 developer SDK](docs/developer-sdk.md): Python and TypeScript participant integration preview.
+- [Legacy HMAC SDK](docs/sdk.md): retained research compatibility.
 - [Launch checklist](docs/launch-checklist.md): what has to be true before a public release.
 - [Participant consent form](docs/consent-form.md): template for recording sessions.
 
@@ -138,6 +139,14 @@ An authenticated local organizer console manages consented player/session regist
 ### Independent pilot readiness (v0.6)
 
 A bounded, consent-gated Windows pilot CLI connects the Ed25519 signing path to the local verification API and organizer console using session-scoped credentials. No organization or participants are assumed; no real-world pilot has been completed. See [independent pilot setup](docs/independent-pilot.md).
+
+### Hardened deployment staging (v0.7)
+
+A private, TLS-protected container staging template adds a WSGI gateway, explicit policy allowlist, request limits, non-root API container and deployment smoke tests. No cloud deployment or public release is configured. See [staging setup and remaining security gates](docs/deployment-staging.md).
+
+### Developer SDK (v0.8)
+
+Python and Node TypeScript clients for the Ed25519 participant protocol support explicit consent, verified HTTPS, scoped credentials and shared interoperability fixtures. The pilot CLI uses the Python transport. See [developer integration guide](docs/developer-sdk.md). Packages remain private previews.
 
 ## Contributing
 
