@@ -25,6 +25,7 @@ pulse-record = "pulse.recorder:main"
 pulse-dataset = "pulse.dataset:main"
 pulse-model = "pulse.model:main"
 pulse-evaluate = "pulse.evaluate:main"
+pulse-beta = "pulse.beta_validation:main"
 pulse-server = "pulse.verification_api:main"
 
 [tool.setuptools]

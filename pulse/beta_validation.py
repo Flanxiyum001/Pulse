@@ -35,7 +35,7 @@ def source_digest():
                   {"beta": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()})
 
 
-def read_json(path):
+def parse_json(raw):
     def pairs(items):
         result = {}
         for k, v in items:
@@ -45,7 +45,11 @@ def read_json(path):
         return result
     def bad(_):
         raise ValueError("nonfinite JSON value")
-    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=pairs, parse_constant=bad)
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=bad)
+
+
+def read_json(path):
+    return parse_json(Path(path).read_text(encoding="utf-8"))
 
 
 def validate_plan(plan):
@@ -102,7 +106,7 @@ def load_strict(root):
             for line in file:
                 if not line.strip():
                     continue
-                summary = json.loads(line)
+                summary = parse_json(line)
                 if not isinstance(summary, dict):
                     raise ValueError("invalid window")
                 # Reject NaN/Infinity rather than silently interpreting as missing.
@@ -195,7 +199,9 @@ def metrics(rows, threshold):
     human = [(w,s) for w,s in rows if w.meta.label == "human"]
     bots = [(w,s) for w,s in rows if w.meta.label == "automated"]
     h,a = counts(human,threshold),counts(bots,threshold)
-    return {"human":h,"automated":a,"far_all":a["accept_all"],"frr_all":h["reject_all"],
+    by_family = {family:counts([(w,s) for w,s in bots if w.meta.condition == family],threshold)
+                 for family in sorted({w.meta.condition for w,_ in bots})}
+    return {"automated_by_family":by_family,"human":h,"automated":a,"far_all":a["accept_all"],"frr_all":h["reject_all"],
             "far_scored":a["accept_scored"],"frr_scored":h["reject_scored"],
             "human_participants":clustered(human,threshold,lambda w:w.meta.participant,"reject"),
             "human_devices":clustered(human,threshold,lambda w:w.meta.device,"reject"),
@@ -251,9 +257,11 @@ def run_test(frozen, test_rows, expected_digest):
               "worst_participant_frr_scored":at_most(h["human_participants"]["worst_error_scored"],limits["max_worst_participant_frr"]),
               "min_participant_coverage":h["human_participants"]["min_group_coverage"] >= limits["min_coverage"],
               "test_participant_count":h["human_participants"]["groups"] >= MIN_TEST_PEOPLE,
-              "test_family_count":h["automated_families"]["groups"] >= MIN_TEST_FAMILIES}
+              "test_family_count":h["automated_families"]["groups"] >= MIN_TEST_FAMILIES,
+              "min_family_coverage":h["automated_families"]["min_group_coverage"] >= limits["min_coverage"]}
     return {"version":1,"mode":plan["mode"],"frozen_sha256":expected_digest,
             "thresholds":frozen["thresholds"],"limits":limits,"test":results,
+            "test_sha256":digest([[w.meta.__dict__,w.summary] for w in test_rows]),
             "checks":checks,"numeric_checks_met":all(checks.values()),
             "release_authorized":False,
             "limitations":["Source and consent are operator assertions; not verified by code.",

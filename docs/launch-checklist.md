@@ -8,12 +8,12 @@ The code for a developer preview is in place. A **public launch** (publishing th
 - [ ] CPU and memory use while capturing are measured and written down.
 
 ## Gate 2: It works on real people
-- [ ] Consented recordings from at least 30 players, across several devices, including trackpad, high-polling-rate mouse and at least one accessibility setup. Use the [consent form](consent-form.md).
-- [ ] `pulse-evaluate --scorer hybrid` on held-out players and held-out bot types meets targets agreed in advance, for example:
+- [ ] Consented recordings from at least 30 held-out players (plus separate training/calibration cohorts), across several devices, including trackpad, high-polling-rate mouse and at least one accessibility setup. Use the [consent form](consent-form.md).
+- [ ] The [preregistered beta evaluator](beta-validation.md) on held-out players, devices and bot types meets targets agreed in advance, for example:
   - false acceptance of unseen bot types ≤ [5]%
   - human false rejection ≤ [2]%
   - worst single participant's false rejection ≤ [10]%
-- [ ] Thresholds are frozen before the final test set is scored, and the results are written up, including the failures.
+- [ ] Thresholds are frozen before the final test set is scored, and the results are written up, including failures, coverage, group uncertainty and independent review.
 - [ ] Human-like (minimum-jerk) bots and replayed real input are tested, with results reported honestly.
 
 ## Gate 3: Security

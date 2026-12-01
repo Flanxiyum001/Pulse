@@ -131,6 +131,10 @@ Devices sign a short-lived, single-use challenge together with their window summ
 
 An authenticated local organizer console manages consented player/session registration, freshness of accepted signed claims, manual receipt acknowledgement and consent withdrawal. A one-shot official Discord bot REST publisher sends aggregate tournament counts only after explicit operator action. See [setup and limitations](docs/tournament-dashboard.md). No live Discord deployment, player identity verification or automated enforcement is included.
 
+### Independent beta validation (v0.9)
+
+The offline preregistered evaluator freezes the hybrid model and calibration thresholds before independent participant/device/family holdout testing. It reports coverage, error rates and group-level uncertainty; no field data or validated detection results are supplied. See [beta protocol](docs/beta-validation.md) and the [launch checklist](docs/launch-checklist.md).
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.
