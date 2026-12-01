@@ -125,7 +125,7 @@ Bots that imitate human movement curves remain the hard case, and catching them 
 
 ### Session attestation and verification API
 
-Devices sign a short-lived, single-use challenge together with their window summary using Ed25519, and the verification API scores that signed evidence itself, so a modified client can't sign its own score. See the [SDK guide](docs/sdk.md), [protocol](docs/session-attestation.md) and [API threat model](docs/verification-api.md). No hardware-backed keys, public deployment or proof-of-human guarantee are provided.
+Devices sign a short-lived, single-use challenge together with their window summary using Ed25519, and the verification API scores that signed evidence itself, so a modified client can't sign its own score. See the [SDK guide](docs/sdk.md), [protocol](docs/session-attestation.md) and [API threat model](docs/verification-api.md). The optional P-256 hardware signing path is described below; actual TPM provenance and physical input authenticity remain unverified. No public deployment or proof-of-human guarantee is provided.
 
 ### Tournament dashboard and Discord summaries (v0.5)
 
@@ -156,6 +156,10 @@ The external attestation-authority relying party and Windows installer build/sig
 ### TPM authority integration preview
 
 A narrow TPM2_Certify authority validates challenge-bound proofs from independently enrolled P-256 attestation keys and issues Pulse-compatible assertions. Real AK enrollment, Windows proof collection and physical testing remain required. See [authority setup](docs/tpm-authority.md).
+
+### Field study and external audit handoff
+
+Use [the handoff](docs/field-study-audit-handoff.md) to prepare the independently controlled study, collect evidence and commission an external review. No volunteers, field results or independent auditor are currently documented.
 
 ## Contributing
 

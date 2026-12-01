@@ -1,5 +1,8 @@
 name: Pulse Windows installer preview
 on:
+  push:
+    branches: [main]
+  workflow_dispatch:
   pull_request:
     branches: [main, feat/tpm-signing, feat/attestation-installer, feat/authenticode-release]
 permissions:
