@@ -184,6 +184,10 @@ class PulseAPI:
     def enroll_key(self, public_key_hex):
         return self._post("/v1/keys", {"public_key": public_key_hex})["key_id"]
 
+    def enroll_p256(self, public_key_hex):
+        """Enroll a P-256 key; this does not establish hardware provenance."""
+        return self._post("/v1/keys/p256", {"public_key": public_key_hex})["key_id"]
+
     def revoke_key(self, key_id):
         self._post("/v1/keys/revoke", {"key_id": key_id})
 
@@ -214,7 +218,7 @@ class ParticipantClient:
         self.api = PulseAPI(origin, credential, ca_file=ca_file)
         self.session_id, self.device = session_id, device
 
-    def submit(self, window, *, consent=False):
+    def submit(self, window, *, consent=False, authority_callback=None):
         from pulse.session_attestation import _check_challenge
         if consent is not True:
             raise PulseError("Explicit consent required")
@@ -227,7 +231,12 @@ class ParticipantClient:
             envelope = self.device.sign(challenge,window)
         except (ValueError,TypeError,KeyError):
             raise PulseError("Invalid challenge or evidence") from None
-        result = self.api._post("/v1/participant/verify",dict(ctx,envelope=envelope))
+        body = dict(ctx,envelope=envelope)
+        path = "/v1/participant/verify"
+        if authority_callback is not None:
+            body["assertion"] = authority_callback(challenge.copy())
+            path = "/v1/participant/attested-verify"
+        result = self.api._post(path,body)
         if (set(result) != {"valid","reason","assessment"} or type(result["valid"]) is not bool
                 or not isinstance(result["reason"],str) or result["valid"] != (result["reason"] == "ok")
                 or (result["valid"] and not isinstance(result["assessment"],dict))

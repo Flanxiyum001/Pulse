@@ -50,6 +50,7 @@ class WindowAggregator:
     def __init__(self, clock: Callable[[], float]):
         self._clock = clock
         self._lock = threading.Lock()
+        self._enabled = True
         self._origin = clock()
         self._reset(self._origin)
 
@@ -61,10 +62,18 @@ class WindowAggregator:
         self._injected = 0
         self._absolute = 0
 
+    def set_enabled(self, enabled):
+        """Atomically clear retained events and gate subsequent callbacks."""
+        with self._lock:
+            self._enabled = enabled
+            self._reset(self._clock())
+
     def on_mouse(self, dx: int, dy: int, *, injected: bool = False,
                  absolute: bool = False) -> None:
         t = self._clock()
         with self._lock:
+            if not self._enabled:
+                return
             if injected:
                 self._injected += 1
             elif absolute:  # tablets, remote desktop: not comparable
@@ -76,6 +85,8 @@ class WindowAggregator:
         """``key_id`` is any hashable key identity; it never leaves this object."""
         t = self._clock()
         with self._lock:
+            if not self._enabled:
+                return
             if injected:
                 self._injected += 1
                 return
@@ -265,12 +276,14 @@ class RawInputSession:
         self._backend = backend or run_raw_input
         self._thread: threading.Thread | None = None
         self._handle: list = []
+        self.agg.set_enabled(False)
 
     def start(self) -> None:
         if self.alive:
             raise RuntimeError("capture already running")
         ready, errors = threading.Event(), []
         self._handle = []
+        self.agg.set_enabled(True)
 
         def pump() -> None:
             try:
@@ -283,7 +296,7 @@ class RawInputSession:
                                         daemon=True)
         self._thread.start()
         ready.wait(timeout=5)
-        if errors or not self._handle:
+        if errors or not self._handle or not self.alive:
             self.stop()
             raise RuntimeError(f"could not start input capture: "
                                f"{errors[0] if errors else 'timed out'}")
@@ -294,6 +307,7 @@ class RawInputSession:
         return self._thread is not None and self._thread.is_alive()
 
     def stop(self) -> None:
+        self.agg.set_enabled(False)
         if self._handle and sys.platform == "win32":
             import ctypes
             from ctypes import wintypes as w
@@ -303,6 +317,9 @@ class RawInputSession:
             post(self._handle[0], 0x0010, 0, 0)  # WM_CLOSE
         if self._thread is not None:
             self._thread.join(timeout=2)
+        if self.alive:
+            print("Capture thread did not exit; input buffering disabled. Close the application.", file=sys.stderr)
+            return
         self._thread = None
         self._handle = []
 

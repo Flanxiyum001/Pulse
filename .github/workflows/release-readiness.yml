@@ -1,7 +1,7 @@
 name: Pulse private release candidate
 on:
   pull_request:
-    branches: [main, feat/beta-validation, feat/release-readiness]
+    branches: [main, feat/beta-validation, feat/release-readiness, feat/hardware-validation, fix/security-review, feat/tpm-signing, feat/attestation-installer, feat/authenticode-release]
 permissions:
   contents: read
 jobs:

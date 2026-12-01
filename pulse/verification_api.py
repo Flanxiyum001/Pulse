@@ -12,6 +12,7 @@ import argparse
 import hmac
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -24,7 +25,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pulse import __version__
 from pulse.session_attestation import (VERSION, _hex, _message, _session,
-                                       key_id, policy_digest)
+                                       key_id, policy_digest, parse_public, verify_signature)
 
 MAX_BODY = 16384
 
@@ -70,11 +71,12 @@ def strict_json(raw):
 
 
 class Store:
-    def __init__(self, path, *, ttl=30, limit=4096, clock=time.time):
+    def __init__(self, path, *, ttl=30, limit=4096, clock=time.time, authority=None):
         require(type(ttl) is int and 1 <= ttl <= 120)
         require(type(limit) is int and limit > 0)
         require(str(path) != ":memory:")
         self.path, self.ttl, self.limit, self.clock = str(path), ttl, limit, clock
+        self.authority = authority
         with self.transaction() as db:
             db.execute("CREATE TABLE IF NOT EXISTS keys (id TEXT PRIMARY KEY, public BLOB NOT NULL, active INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, key_id TEXT NOT NULL REFERENCES keys(id), active INTEGER NOT NULL)")
@@ -113,10 +115,13 @@ class Store:
         require(0 <= value <= 2**53-121, 503, "clock_unavailable")
         return value
 
-    def enroll(self, raw_hex):
-        require(_hex(raw_hex, 64))
+    def enroll(self, raw_hex, *, p256=False):
+        require(_hex(raw_hex, 130 if p256 else 64))
         raw = bytes.fromhex(raw_hex)
-        kid = key_id(Ed25519PublicKey.from_public_bytes(raw))
+        try:
+            kid = key_id(parse_public(raw))
+        except ValueError:
+            raise Rejected(400, "invalid_public_key") from None
         with self.transaction() as db:
             row = db.execute("SELECT active FROM keys WHERE id=?", (kid,)).fetchone()
             require(row is None or row[0] == 1, 409, "key_revoked")
@@ -150,7 +155,7 @@ class Store:
         require(_session(session) and _hex(kid, 64))
         row = db.execute("SELECT k.public FROM sessions s JOIN keys k ON k.id=s.key_id WHERE s.id=? AND k.id=? AND s.active=1 AND k.active=1", (session, kid)).fetchone()
         require(row is not None, 403, "session_not_authorized")
-        return Ed25519PublicKey.from_public_bytes(row[0])
+        return parse_public(row[0])
 
     def mint_participant(self, session, kid):
         with self.transaction() as db:
@@ -186,7 +191,7 @@ class Store:
             return {"version": VERSION, "session_id": session, "key_id": kid, "nonce": nonce,
                     "issued_at": now, "expires_at": now+self.ttl}
 
-    def verify(self, session, kid, envelope, scorer=None, threshold=0.5, *, credential=None):
+    def verify(self, session, kid, envelope, scorer=None, threshold=0.5, *, credential=None, assertion=None):
         """Check and consume the challenge, then score the signed window.
 
         Returns {"valid", "reason", "assessment"}. Registered tournament
@@ -212,8 +217,14 @@ class Store:
                 return _invalid("unknown_expired_or_used_nonce")
             if row != (session, kid, c["issued_at"], c["expires_at"]):
                 return _invalid("challenge_mismatch")
+            if self.authority is not None:
+                from cryptography.hazmat.primitives.asymmetric import ec
+                if not isinstance(key, ec.EllipticCurvePublicKey) or not self.authority.verify(assertion,c,now):
+                    return _invalid("device_attestation_required")
+            elif assertion is not None:
+                return _invalid("authority_not_configured")
             try:
-                key.verify(bytes.fromhex(signature), message)
+                verify_signature(key, bytes.fromhex(signature), message)
             except InvalidSignature:
                 return _invalid("bad_signature")
             accepted_at = self.now()
@@ -221,6 +232,14 @@ class Store:
                 db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
                 return _invalid("unknown_expired_or_used_nonce")
             assessment = assess(window, scorer, threshold)
+            accepted_at = self.now()
+            if not row[2] <= accepted_at < row[3]:
+                db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
+                return _invalid("unknown_expired_or_used_nonce")
+            if credential is not None:
+                self._check_participant(db, session, credential)
+            if self.authority is not None and not self.authority.verify(assertion,c,self.now()):
+                return _invalid("device_attestation_required")
             db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
             # Record minimal evidence only for explicitly registered players.
             # The receipt and nonce consumption commit together.
@@ -238,6 +257,8 @@ def assess(window, scorer=None, threshold=0.5):
     digest = policy_digest(scorer, threshold)
     try:
         score = scorer(window)
+        if score is not None and (type(score) not in (int,float) or not math.isfinite(score) or not 0 <= score <= 1):
+            raise ValueError("Invalid score")
     except (ValueError, KeyError, TypeError, OverflowError):
         return {"result": "invalid_window", "score_bps": None, "policy_sha256": digest}
     if score is None:
@@ -251,6 +272,7 @@ def assess(window, scorer=None, threshold=0.5):
 
 ADMIN = {
     "/v1/keys": ("public_key",),
+    "/v1/keys/p256": ("public_key",),
     "/v1/keys/revoke": ("key_id",),
     "/v1/sessions": ("session_id", "key_id"),
     "/v1/sessions/close": ("session_id",),
@@ -259,17 +281,24 @@ ADMIN = {
 SERVICE = {
     "/v1/challenges": ("session_id", "key_id"),
     "/v1/verify": ("session_id", "key_id", "envelope"),
+    "/v1/attested-verify": ("session_id", "key_id", "envelope", "assertion"),
 }
 
 
 PARTICIPANT = {
     "/v1/participant/challenges": ("session_id", "key_id"),
     "/v1/participant/verify": ("session_id", "key_id", "envelope"),
+    "/v1/participant/attested-verify": ("session_id", "key_id", "envelope", "assertion"),
 }
 
 
 def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
     fields(data, (ADMIN | SERVICE | PARTICIPANT)[path])
+    if path.endswith("/attested-verify"):
+        if store.authority is None:
+            return 200, _invalid("authority_not_configured")
+        if data["assertion"] is None:
+            return 200, _invalid("device_attestation_required")
     if path == "/v1/participant/token":
         return 201, store.mint_participant(data["session_id"], data["key_id"])
     if path in PARTICIPANT:
@@ -277,9 +306,9 @@ def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
         if path.endswith("/challenges"):
             return 201, store.issue(data["session_id"], data["key_id"], credential=credential)
         return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
-                                 scorer, threshold, credential=credential)
-    if path == "/v1/keys":
-        return 201, {"key_id": store.enroll(data["public_key"])}
+                                 scorer, threshold, credential=credential, assertion=data.get("assertion"))
+    if path in ("/v1/keys", "/v1/keys/p256"):
+        return 201, {"key_id": store.enroll(data["public_key"], p256=path.endswith("/p256"))}
     if path == "/v1/keys/revoke":
         store.revoke(data["key_id"])
     elif path == "/v1/sessions":
@@ -289,9 +318,9 @@ def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
         store.close(data["session_id"])
     elif path == "/v1/challenges":
         return 201, store.issue(data["session_id"], data["key_id"])
-    elif path == "/v1/verify":
+    elif path in ("/v1/verify", "/v1/attested-verify"):
         return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
-                                 scorer, threshold)
+                                 scorer, threshold, assertion=data.get("assertion"))
     return 200, {"ok": True}
 
 
@@ -301,6 +330,8 @@ def token(value):
 
 def make_server(store, admin_token, service_token, port=8080, *,
                 scorer=None, threshold=0.5):
+    if type(threshold) not in (int,float) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError("Invalid scoring threshold")
     if not token(admin_token) or not token(service_token) or admin_token == service_token:
         raise ValueError("Distinct random admin and service tokens required")
 
@@ -362,7 +393,15 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--model", help="model.json from `pulse.model train`")
     parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--authority-public-key", help="Pinned Ed25519 authority public key (hex)")
+    parser.add_argument("--authority-audience", help="Unique deployment audience")
     args = parser.parse_args()
+    if bool(args.authority_public_key) != bool(args.authority_audience):
+        parser.error("Both authority options are required")
+    authority = None
+    if args.authority_public_key:
+        from pulse.remote_attestation import AttestationAuthority
+        authority = AttestationAuthority(args.authority_public_key,args.authority_audience)
     scorer = None
     if args.model:
         from pulse.model import HybridScorer, load
@@ -371,7 +410,7 @@ def main():
     service = os.environ.get("PULSE_SERVICE_TOKEN")
     if not token(admin) or not token(service) or admin == service:
         parser.error("Set distinct random PULSE_ADMIN_TOKEN and PULSE_SERVICE_TOKEN")
-    with make_server(Store(args.db), admin, service, args.port,
+    with make_server(Store(args.db,authority=authority), admin, service, args.port,
                      scorer=scorer, threshold=args.threshold) as server:
         print(f"Pulse {__version__} verification API listening on "
               f"{server.server_address} (model {'loaded' if scorer else 'not loaded'})")
