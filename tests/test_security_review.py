@@ -72,7 +72,7 @@ class SecurityRegression(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             clock=Mock(return_value=1000)
             store=Store(Path(tmp)/"state.db",clock=clock)
-            kid=store.enroll(public_bytes(self.key.public_key()))
+            kid=store.enroll(public_bytes(self.key.public_key()).hex())
             store.authorize("review",kid)
             challenge=store.issue("review",kid)
             envelope=sign(self.key,challenge,WINDOW)
