@@ -49,6 +49,7 @@ def remove(store, tournament_id, player_id):
         db.execute("DELETE FROM tournament_players WHERE tournament_id=? AND player_id=?", (tournament_id, player_id))
         db.execute("UPDATE sessions SET active=0 WHERE id=?", (row[0],))
         db.execute("DELETE FROM pending WHERE session_id=?", (row[0],))
+        db.execute("DELETE FROM participant_tokens WHERE session_id=?", (row[0],))
 
 
 def list_tournaments(store):

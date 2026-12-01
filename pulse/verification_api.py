@@ -10,6 +10,7 @@ scored in memory and never stored.
 """
 import argparse
 import hmac
+import hashlib
 import json
 import os
 import re
@@ -78,6 +79,9 @@ class Store:
             db.execute("CREATE TABLE IF NOT EXISTS keys (id TEXT PRIMARY KEY, public BLOB NOT NULL, active INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, key_id TEXT NOT NULL REFERENCES keys(id), active INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS pending (nonce TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), key_id TEXT NOT NULL REFERENCES keys(id), issued INTEGER NOT NULL, expires INTEGER NOT NULL)")
+            db.execute("""CREATE TABLE IF NOT EXISTS participant_tokens (
+                session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+                digest TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS pending_session ON pending(session_id)")
             db.execute("CREATE INDEX IF NOT EXISTS pending_expiry ON pending(expires)")
             db.execute("""CREATE TABLE IF NOT EXISTS tournaments (
@@ -125,6 +129,7 @@ class Store:
             require(db.execute("UPDATE keys SET active=0 WHERE id=?", (kid,)).rowcount == 1, 404, "unknown_key")
             db.execute("UPDATE sessions SET active=0 WHERE key_id=?", (kid,))
             db.execute("DELETE FROM pending WHERE key_id=?", (kid,))
+            db.execute("DELETE FROM participant_tokens WHERE session_id IN (SELECT id FROM sessions WHERE key_id=?)", (kid,))
 
     def authorize(self, session, kid):
         require(_session(session) and _hex(kid, 64))
@@ -138,6 +143,7 @@ class Store:
         with self.transaction() as db:
             require(db.execute("UPDATE sessions SET active=0 WHERE id=?", (session,)).rowcount == 1, 404, "unknown_session")
             db.execute("DELETE FROM pending WHERE session_id=?", (session,))
+            db.execute("DELETE FROM participant_tokens WHERE session_id=?", (session,))
 
     @staticmethod
     def authorized_key(db, session, kid):
@@ -146,9 +152,31 @@ class Store:
         require(row is not None, 403, "session_not_authorized")
         return Ed25519PublicKey.from_public_bytes(row[0])
 
-    def issue(self, session, kid):
+    def mint_participant(self, session, kid):
         with self.transaction() as db:
             self.authorized_key(db, session, kid)
+            secret = secrets.token_urlsafe(32)
+            now = self.now()
+            db.execute("""INSERT INTO participant_tokens VALUES (?,?,?,?)
+                ON CONFLICT(session_id) DO UPDATE SET digest=excluded.digest,
+                    issued=excluded.issued, expires=excluded.expires""",
+                (session, hashlib.sha256(secret.encode("ascii")).hexdigest(), now, now+7200))
+            db.execute("DELETE FROM pending WHERE session_id=?", (session,))
+            return {"token": secret, "expires_at": now+7200}
+
+    def _check_participant(self, db, session, credential):
+        if credential is None:
+            return  # only trusted service path
+        require(token(credential), 401, "unauthorized")
+        row = db.execute("SELECT digest,issued,expires FROM participant_tokens WHERE session_id=?", (session,)).fetchone()
+        require(row is not None and row[1] <= self.now() < row[2] and
+                hmac.compare_digest(row[0], hashlib.sha256(credential.encode("ascii")).hexdigest()),
+                401, "unauthorized")
+
+    def issue(self, session, kid, *, credential=None):
+        with self.transaction() as db:
+            self.authorized_key(db, session, kid)
+            self._check_participant(db, session, credential)
             now = self.now()
             db.execute("DELETE FROM pending WHERE expires<=? OR issued>?", (now, now))
             require(db.execute("SELECT count(*) FROM pending").fetchone()[0] < self.limit, 429, "challenge_capacity")
@@ -158,7 +186,7 @@ class Store:
             return {"version": VERSION, "session_id": session, "key_id": kid, "nonce": nonce,
                     "issued_at": now, "expires_at": now+self.ttl}
 
-    def verify(self, session, kid, envelope, scorer=None, threshold=0.5):
+    def verify(self, session, kid, envelope, scorer=None, threshold=0.5, *, credential=None):
         """Check and consume the challenge, then score the signed window.
 
         Returns {"valid", "reason", "assessment"}. Registered tournament
@@ -175,6 +203,7 @@ class Store:
         require(c["session_id"] == session and c["key_id"] == kid, 403, "context_mismatch")
         with self.transaction() as db:
             key = self.authorized_key(db, session, kid)
+            self._check_participant(db, session, credential)
             row = db.execute("SELECT session_id, key_id, issued, expires FROM pending WHERE nonce=?", (c["nonce"],)).fetchone()
             now = self.now()
             if row is None or not row[2] <= now < row[3]:
@@ -225,6 +254,7 @@ ADMIN = {
     "/v1/keys/revoke": ("key_id",),
     "/v1/sessions": ("session_id", "key_id"),
     "/v1/sessions/close": ("session_id",),
+    "/v1/participant/token": ("session_id", "key_id"),
 }
 SERVICE = {
     "/v1/challenges": ("session_id", "key_id"),
@@ -232,8 +262,22 @@ SERVICE = {
 }
 
 
-def dispatch(store, path, data, scorer=None, threshold=0.5):
-    fields(data, (ADMIN | SERVICE)[path])
+PARTICIPANT = {
+    "/v1/participant/challenges": ("session_id", "key_id"),
+    "/v1/participant/verify": ("session_id", "key_id", "envelope"),
+}
+
+
+def dispatch(store, path, data, scorer=None, threshold=0.5, *, credential=None):
+    fields(data, (ADMIN | SERVICE | PARTICIPANT)[path])
+    if path == "/v1/participant/token":
+        return 201, store.mint_participant(data["session_id"], data["key_id"])
+    if path in PARTICIPANT:
+        require(token(credential), 401, "unauthorized")
+        if path.endswith("/challenges"):
+            return 201, store.issue(data["session_id"], data["key_id"], credential=credential)
+        return 200, store.verify(data["session_id"], data["key_id"], data["envelope"],
+                                 scorer, threshold, credential=credential)
     if path == "/v1/keys":
         return 201, {"key_id": store.enroll(data["public_key"])}
     if path == "/v1/keys/revoke":
@@ -283,10 +327,15 @@ def make_server(store, admin_token, service_token, port=8080, *,
 
         def do_POST(self):
             try:
-                require(self.path in ADMIN or self.path in SERVICE, 404, "unknown_endpoint")
+                require(self.path in ADMIN or self.path in SERVICE or self.path in PARTICIPANT, 404, "unknown_endpoint")
                 expected = admin_token if self.path in ADMIN else service_token
                 auth = self.headers.get_all("Authorization") or []
-                require(len(auth) == 1 and hmac.compare_digest(auth[0].encode("utf-8"), ("Bearer "+expected).encode("ascii")), 401, "unauthorized")
+                credential = None
+                if self.path in PARTICIPANT:
+                    require(len(auth) == 1 and auth[0].startswith("Bearer ") and token(auth[0][7:]), 401, "unauthorized")
+                    credential = auth[0][7:]
+                else:
+                    require(len(auth) == 1 and hmac.compare_digest(auth[0].encode("utf-8"), ("Bearer "+expected).encode("ascii")), 401, "unauthorized")
                 require(not self.headers.get_all("Transfer-Encoding"), reason="unsupported_transfer_encoding")
                 require(self.headers.get_content_type() == "application/json", 415, "expected_json")
                 lengths = self.headers.get_all("Content-Length") or []
@@ -296,7 +345,7 @@ def make_server(store, admin_token, service_token, port=8080, *,
                 raw = self.rfile.read(size)
                 require(len(raw) == size, reason="incomplete_body")
                 status, result = dispatch(store, self.path, strict_json(raw),
-                                          scorer, threshold)
+                                          scorer, threshold, credential=credential)
             except Rejected as exc:
                 status, result = exc.status, {"error": exc.reason}
             except (sqlite3.Error, OSError):
