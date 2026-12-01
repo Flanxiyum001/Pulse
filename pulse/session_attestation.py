@@ -73,25 +73,45 @@ def normalize_window(window):
 
 
 def _check_window(w):
-    """Strict, bounded schema for window evidence."""
-    def ok(v, depth):
-        if v is None or (type(v) is int and abs(v) <= 2**53):
-            return True
-        if type(v) is float:
-            return math.isfinite(v)
-        if isinstance(v, str):
-            return len(v) <= 64 and v.isascii()
-        if isinstance(v, list):
-            return depth < 3 and len(v) <= 16 and all(ok(x, depth + 1) for x in v)
-        if isinstance(v, dict):
-            return (depth < 3 and len(v) <= 32 and
-                    all(isinstance(k, str) and re.fullmatch(r"[a-z_]{1,40}", k)
-                        and ok(x, depth + 1) for k, x in v.items()))
-        return False
+    """Allowlisted aggregate fields only; bounds are engineering safeguards."""
+    def number(v, low=0, high=1e9):
+        return type(v) in (int, float) and low <= v <= high and math.isfinite(v)
+    def count(v):
+        return type(v) is int and 0 <= v <= 1_000_000
+    def group(v, counts, stats, required):
+        if not isinstance(v, dict) or not required <= set(v) <= counts | set(stats):
+            return False
+        return all(count(x) if k in counts else x is None or number(x, *stats[k])
+                   for k,x in v.items())
+    motion_counts = {"event_count", "zero_interval_count"}
+    motion_stats = {k:(0,1e9) for k in ("duration_ms","interval_mean_ms","interval_std_ms","motion_mean","motion_std")}
+    key_counts = {"keystroke_count","rollover_count","unpaired_count"}
+    key_stats = {k:(0,1e9) for k in ("dwell_mean_ms","dwell_std_ms","flight_mean_ms","flight_std_ms")}
+    path_stats = {"velocity_autocorr":(-1,1), "turn_angle_mean":(0,3.141593),
+                  "peak_position_mean":(0,1), "end_speed_ratio":(0,1),
+                  "submovements_per_stroke":(0,1e6)}
     if (not isinstance(w, dict) or not WINDOW_REQUIRED <= set(w) <= WINDOW_FIELDS
-            or not ok(w, 0) or not isinstance(w["motion"], dict)
-            or not isinstance(w["keys"], dict)):
+            or not number(w["window_s"], 0, 3600) or w["window_s"] == 0
+            or not count(w["injected_count"])
+            or not group(w["motion"], motion_counts, motion_stats, {"event_count"})
+            or not group(w["keys"], key_counts, key_stats, {"keystroke_count"})):
         raise ValueError("Invalid window evidence")
+    if "window_start_s" in w and not number(w["window_start_s"]):
+        raise ValueError("Invalid window start")
+    if "absolute_mouse_count" in w and not count(w["absolute_mouse_count"]):
+        raise ValueError("Invalid absolute count")
+    if "path" in w and not group(w["path"], {"stroke_count"}, path_stats, set()):
+        raise ValueError("Invalid path evidence")
+    if "regularity" in w:
+        r = w["regularity"]
+        reasons = {"motion_intervals_near_constant","motion_step_near_constant",
+                   "dwell_near_constant","flight_near_constant"}
+        if (not isinstance(r, dict) or not {"status","reasons"} <= set(r) <= {"status","reasons","signals_checked"}
+                or r["status"] not in ("insufficient_data","regular","no_flags")
+                or not isinstance(r["reasons"],list) or len(r["reasons"]) > 4
+                or not all(isinstance(x,str) and x in reasons for x in r["reasons"])
+                or ("signals_checked" in r and (not count(r["signals_checked"]) or r["signals_checked"] > 2))):
+            raise ValueError("Invalid regularity evidence")
     if len(_canonical(w)) > MAX_WINDOW_BYTES:
         raise ValueError("Window evidence too large")
 

@@ -141,6 +141,10 @@ The v2 participant flow and packaging checks are consolidated with the beta tool
 
 Before collecting participant recordings, follow the [first physical Windows validation](docs/first-windows-validation.md). Hardware observations remain pending.
 
+### Internal security review
+
+See [findings and external assessor scope](docs/security-review.md). This is an internal code review, not an independent audit; public release remains blocked.
+
 ## Contributing
 
 Open an issue to discuss experiments, architecture or security concerns. Do not submit personal input traces, credentials or private participant data to this public repository. A software license and contribution policy have not yet been selected; do not assume open-source licensing.

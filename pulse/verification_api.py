@@ -12,6 +12,7 @@ import argparse
 import hmac
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -221,6 +222,12 @@ class Store:
                 db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
                 return _invalid("unknown_expired_or_used_nonce")
             assessment = assess(window, scorer, threshold)
+            accepted_at = self.now()
+            if not row[2] <= accepted_at < row[3]:
+                db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
+                return _invalid("unknown_expired_or_used_nonce")
+            if credential is not None:
+                self._check_participant(db, session, credential)
             db.execute("DELETE FROM pending WHERE nonce=?", (c["nonce"],))
             # Record minimal evidence only for explicitly registered players.
             # The receipt and nonce consumption commit together.
@@ -238,6 +245,8 @@ def assess(window, scorer=None, threshold=0.5):
     digest = policy_digest(scorer, threshold)
     try:
         score = scorer(window)
+        if score is not None and (type(score) not in (int,float) or not math.isfinite(score) or not 0 <= score <= 1):
+            raise ValueError("Invalid score")
     except (ValueError, KeyError, TypeError, OverflowError):
         return {"result": "invalid_window", "score_bps": None, "policy_sha256": digest}
     if score is None:
@@ -301,6 +310,8 @@ def token(value):
 
 def make_server(store, admin_token, service_token, port=8080, *,
                 scorer=None, threshold=0.5):
+    if type(threshold) not in (int,float) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError("Invalid scoring threshold")
     if not token(admin_token) or not token(service_token) or admin_token == service_token:
         raise ValueError("Distinct random admin and service tokens required")
 
